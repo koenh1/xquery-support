@@ -32,6 +32,7 @@ export function activate(context: vscode.ExtensionContext) {
       { scheme: 'file', pattern: '**/*.xquery' },
       { scheme: 'file', pattern: '**/*.xqm' },
       { scheme: 'file', pattern: '**/*.xql' },
+      { scheme: 'file', pattern: '**/*.xqy' },
       { scheme: 'file', pattern: '**/*.xsl' },
       { scheme: 'file', pattern: '**/*.xslt' },
     ],

@@ -29,7 +29,8 @@
           ".xq",
           ".xquery",
           ".xqm",
-          ".xql"
+          ".xql",
+          ".xqy"
         ],
         "configuration": "./language-configuration.json"
       }
