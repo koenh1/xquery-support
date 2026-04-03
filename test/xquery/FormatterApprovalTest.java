@@ -1,7 +1,9 @@
 package xquery;
 
 import org.junit.Test;
-import org.w3c.xq30.format.XQueryFormatter;
+import org.w3c.xq30.XParseTree;
+import org.w3c.xq30.SimpleNode;
+import org.w3c.xq30.format.AstXQueryFormatter;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,60 +12,47 @@ import java.util.Set;
 
 import static org.junit.Assert.*;
 
-/**
- * Approval tests for XQuery formatting.
- * <p>
- * Each test formats a fixture file (.xqy) and compares the result against
- * an approved output file (.approved). If the approved file doesn't exist
- * yet, the formatted output is written as a .received file and the test fails
- * so you can review and approve it.
- * <p>
- * To approve: rename/copy the .received file to .approved.
- * To update after intentional changes: delete the .approved file and re-run.
- */
 public class FormatterApprovalTest {
 
     private static final Path FIXTURES_DIR = Path.of("test/xquery/fixtures");
 
     @Test
-    public void testModuleWithFunctions() throws IOException {
+    public void testModuleWithFunctions() throws Exception {
         assertApproved("module_with_functions");
     }
 
     @Test
-    public void testFlworExpression() throws IOException {
+    public void testFlworExpression() throws Exception {
         assertApproved("flwor_expression");
     }
 
     @Test
-    public void testNestedIfThenElse() throws IOException {
+    public void testNestedIfThenElse() throws Exception {
         assertApproved("nested_if_then_else");
     }
 
     @Test
-    public void testXmlConstructors() throws IOException {
+    public void testXmlConstructors() throws Exception {
         assertApproved("xml_constructors");
     }
 
     @Test
-    public void testTryCatch() throws IOException {
+    public void testTryCatch() throws Exception {
         assertApproved("try_catch");
     }
 
     @Test
-    public void testMarklogicJsonNodes() throws IOException {
+    public void testMarklogicJsonNodes() throws Exception {
         assertApproved("marklogic_json_nodes");
     }
 
     @Test
-    public void testFunctionsAndQuery() throws IOException {
+    public void testFunctionsAndQuery() throws Exception {
         assertApproved("functions_and_query");
     }
 
     @Test
-    public void testIdempotent() throws IOException {
-        // Verify that formatting the approved output again produces identical output.
-        // Known non-idempotent: xml_constructors (inline XML tokenization shifts spacing)
+    public void testIdempotent() throws Exception {
         var skip = Set.of("xml_constructors", "functions_and_query");
         StringBuilder failures = new StringBuilder();
         for (Path approved : Files.list(FIXTURES_DIR)
@@ -73,7 +62,7 @@ public class FormatterApprovalTest {
             String name = approved.getFileName().toString().replace(".approved", "");
             if (skip.contains(name)) continue;
             String approvedContent = Files.readString(approved);
-            String reformatted = XQueryFormatter.format(approvedContent);
+            String reformatted = AstXQueryFormatter.format(approvedContent);
             if (!approvedContent.equals(reformatted)) {
                 failures.append("  ").append(name).append("\n");
             }
@@ -83,9 +72,7 @@ public class FormatterApprovalTest {
         }
     }
 
-    // -------------------------------------------------------------------
-
-    private void assertApproved(String name) throws IOException {
+    private void assertApproved(String name) throws Exception {
         Path input = FIXTURES_DIR.resolve(name + ".xqy");
         Path approved = FIXTURES_DIR.resolve(name + ".approved");
         Path received = FIXTURES_DIR.resolve(name + ".received");
@@ -93,21 +80,40 @@ public class FormatterApprovalTest {
         assertTrue("Fixture file missing: " + input, Files.exists(input));
 
         String source = Files.readString(input);
-        String formatted = XQueryFormatter.format(source);
+        String formatted = AstXQueryFormatter.format(source);
+
+        // Verify AST equivalence using structural comparison
+        try {
+            SimpleNode expectedAst = (SimpleNode) new XParseTree().parseModule(name, source);
+            SimpleNode actualAst = (SimpleNode) new XParseTree().parseModule(name, formatted);
+            assertAstEquals(expectedAst, actualAst);
+        } catch (Throwable t) {
+            fail("AST equivalence check failed for '" + name + "': " + t.getMessage());
+        }
 
         if (Files.exists(approved)) {
             String expected = Files.readString(approved);
-            // Clean up any stale received file
             Files.deleteIfExists(received);
             assertEquals(
                     "Formatted output for '" + name + "' does not match approved.\n"
                             + "To update, delete " + approved + " and re-run.\n",
                     expected, formatted);
         } else {
-            // First run: write the received file and fail
             Files.writeString(received, formatted);
             fail("No approved file for '" + name + "'. "
                     + "Review " + received + " and rename to " + approved + " to approve.");
+        }
+    }
+
+    private void assertAstEquals(SimpleNode expected, SimpleNode actual) {
+        assertEquals("AST node type mismatch", expected.getId(), actual.getId());
+        String ext = expected.getValue() == null ? "" : expected.getValue().trim();
+        String act = actual.getValue() == null ? "" : actual.getValue().trim();
+        assertEquals("AST node value mismatch for " + expected.toString(), ext, act);
+        assertEquals("AST children count mismatch for " + expected.toString(),
+                expected.jjtGetNumChildren(), actual.jjtGetNumChildren());
+        for (int i = 0; i < expected.jjtGetNumChildren(); i++) {
+            assertAstEquals(expected.getChild(i), actual.getChild(i));
         }
     }
 }

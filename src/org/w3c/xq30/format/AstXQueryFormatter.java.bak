@@ -1,0 +1,501 @@
+package org.w3c.xq30.format;
+
+import org.w3c.xq30.SimpleNode;
+import org.w3c.xq30.XParser;
+import org.w3c.xq30.XParserDefaultVisitor;
+import org.w3c.xq30.XParserTreeConstants;
+
+import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.List;
+
+public class AstXQueryFormatter extends XParserDefaultVisitor {
+    private StringBuilder output = new StringBuilder();
+    private int depth = 0;
+    private int lineOffset = 0;
+    private final int maxLineLength = 80;
+    private String indentStr = "  ";
+    private String[] sourceLines;
+
+    private AstXQueryFormatter() {
+    }
+
+    public static String format(String input) {
+        return format(input, 2, true);
+    }
+
+    public static String format(String input, int tabSize, boolean insertSpaces) {
+        try {
+            XParser parser = new XParser(new StringReader(input));
+            SimpleNode tree = parser.START();
+            AstXQueryFormatter formatter = new AstXQueryFormatter();
+            formatter.indentStr = insertSpaces ? " ".repeat(tabSize) : "\t";
+            formatter.sourceLines = input.split("\n", -1);
+            formatter.visit(tree, null);
+            return formatter.output.toString();
+        } catch (Throwable t) {
+            // Formatting failed / parse failed, return original source
+            return input;
+        }
+    }
+
+    private void append(String str) {
+        if (lineOffset == 0 && output.length() > 0) {
+            output.append(indentStr.repeat(depth));
+            lineOffset += indentStr.length() * depth;
+        }
+        output.append(str);
+        // Simple lineOffset tracking
+        int lastNewline = str.lastIndexOf('\n');
+        if (lastNewline >= 0) {
+            lineOffset = str.length() - lastNewline - 1;
+        } else {
+            lineOffset += str.length();
+        }
+    }
+
+    private void nl() {
+        if (lineOffset > 0) {
+            output.append("\n");
+            lineOffset = 0;
+        }
+    }
+
+    private void space() {
+        if (lineOffset > 0 && output.charAt(output.length() - 1) != ' ') {
+            append(" ");
+        }
+    }
+
+    private String formatSubTree(SimpleNode node) {
+        AstXQueryFormatter subFormatter = new AstXQueryFormatter();
+        subFormatter.depth = this.depth;
+        subFormatter.indentStr = this.indentStr;
+        subFormatter.sourceLines = this.sourceLines;
+        subFormatter.visit(node, null);
+        return subFormatter.output.toString();
+    }
+
+    private String extractSource(SimpleNode node) {
+        if (node.beginLine == 0 || node.endLine == 0 || sourceLines == null) return "";
+        try {
+            if (node.beginLine == node.endLine) {
+                return sourceLines[node.beginLine - 1].substring(node.beginColumn - 1, node.endColumn);
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append(sourceLines[node.beginLine - 1].substring(node.beginColumn - 1)).append('\n');
+            for (int i = node.beginLine; i < node.endLine - 1; i++) {
+                sb.append(sourceLines[i]).append('\n');
+            }
+            sb.append(sourceLines[node.endLine - 1], 0, node.endColumn);
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void indent() {
+        depth++;
+    }
+
+    private void outdent() {
+        if (depth > 0) depth--;
+    }
+
+    @Override
+    public Object visit(SimpleNode node, Object data) {
+        if (node.getValue() != null) {
+            // For simple cases where node directly holds value, can append it
+        }
+
+        switch (node.getId()) {
+            case XParserTreeConstants.JJTSTART:
+            case XParserTreeConstants.JJTMODULE:
+            case XParserTreeConstants.JJTMAINMODULE:
+            case XParserTreeConstants.JJTLIBRARYMODULE:
+            case XParserTreeConstants.JJTPROLOG:
+            case XParserTreeConstants.JJTQUERYBODY:
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTSTRINGLITERAL:
+            case XParserTreeConstants.JJTINTEGERLITERAL:
+            case XParserTreeConstants.JJTDECIMALLITERAL:
+            case XParserTreeConstants.JJTDOUBLELITERAL:
+                if (node.getValue() != null) {
+                    append(node.getValue());
+                } else if (node.getId() == XParserTreeConstants.JJTSTRINGLITERAL) {
+                    append("\"");
+                    node.childrenAccept(this, data);
+                    append("\"");
+                }
+                return data;
+
+            case XParserTreeConstants.JJTOBJECTNODEENTRY:
+                node.getChild(0).jjtAccept(this, data);
+                append(": ");
+                node.getChild(1).jjtAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTOBJECTNODECONSTRUCTOR:
+                append("object-node ");
+                boolean firstEntry = true;
+                for (int i=0; i<node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else if (child.getId() == XParserTreeConstants.JJTOBJECTNODEENTRY) {
+                        if (!firstEntry) {
+                            append(",");
+                            nl();
+                        }
+                        child.jjtAccept(this, data);
+                        firstEntry = false;
+                    } else {
+                        child.jjtAccept(this, data);
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTARRAYNODECONSTRUCTOR:
+                append("array-node ");
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTANYKINDTEST:
+                append("node()");
+                return data;
+
+            case XParserTreeConstants.JJTABBREVFORWARDSTEP:
+                append("@");
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTABBREVFORWARDSTEP:
+                append("@");
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTTRYTARGETEXPR:
+                append("try ");
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTCATCHCLAUSE:
+                append(" catch ");
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTCATCHERRORLIST:
+                append("(");
+                node.childrenAccept(this, data);
+                append(")");
+                return data;
+
+            case XParserTreeConstants.JJTPARAM:
+                append("$");
+                node.getChild(0).jjtAccept(this, data);
+                if (node.jjtGetNumChildren() > 1) {
+                    append(" as ");
+                    node.getChild(1).jjtAccept(this, data);
+                }
+                return data;
+
+            case XParserTreeConstants.JJTDIRELEMCONSTRUCTOR:
+                String raw = extractSource(node);
+                int idx = raw.indexOf('<');
+                if (idx != -1) raw = raw.substring(idx);
+                append(raw.trim());
+                return data;
+
+            case XParserTreeConstants.JJTCOMPDOCCONSTRUCTOR:
+                append(extractSource(node).trim());
+                return data;
+
+            case XParserTreeConstants.JJTVARNAME:
+                append("$");
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTQNAME:
+            case XParserTreeConstants.JJTNCNAME:
+            case XParserTreeConstants.JJTFUNCTIONQNAME:
+                if (node.getValue() != null) {
+                    append(node.getValue());
+                } else {
+                    node.childrenAccept(this, data);
+                }
+                return data;
+
+            // FLWOR clauses
+            case XParserTreeConstants.JJTFLWOREXPR11:
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTFORCLAUSE:
+                nl();
+                append("for ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i > 0) { append(", "); }
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                return data;
+
+            case XParserTreeConstants.JJTFORBINDING:
+                node.getChild(0).jjtAccept(this, data);
+                append(" in ");
+                indent();
+                node.getChild(1).jjtAccept(this, data);
+                outdent();
+                return data;
+
+            case XParserTreeConstants.JJTLETCLAUSE:
+                nl();
+                append("let ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i > 0) { append(", "); }
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                return data;
+
+            case XParserTreeConstants.JJTLETBINDING:
+                node.getChild(0).jjtAccept(this, data);
+                append(" := ");
+                indent();
+                node.getChild(1).jjtAccept(this, data);
+                outdent();
+                return data;
+
+            case XParserTreeConstants.JJTWHERECLAUSE:
+                nl();
+                append("where ");
+                indent();
+                node.childrenAccept(this, data);
+                outdent();
+                return data;
+
+            case XParserTreeConstants.JJTORDERBYCLAUSE:
+                nl();
+                append("order by ");
+                indent();
+                node.childrenAccept(this, data);
+                outdent();
+                return data;
+
+            case XParserTreeConstants.JJTRETURNCLAUSE:
+                nl();
+                append("return");
+                indent();
+                nl();
+                node.childrenAccept(this, data);
+                outdent();
+                return data;
+
+            // Conditionals
+            case XParserTreeConstants.JJTIFEXPR:
+                nl();
+                append("if (");
+                node.getChild(0).jjtAccept(this, data);
+                append(") then");
+
+                indent();
+                nl();
+                node.getChild(1).jjtAccept(this, data);
+                outdent();
+
+                nl();
+                append("else");
+                
+                indent();
+                nl();
+                if (node.jjtGetNumChildren() > 2) {
+                    node.getChild(2).jjtAccept(this, data);
+                }
+                outdent();
+                return data;
+
+            // Function call and arguments
+            case XParserTreeConstants.JJTFUNCTIONCALL:
+                node.getChild(0).jjtAccept(this, data); // Name
+                if (node.jjtGetNumChildren() > 1) {
+                    node.getChild(1).jjtAccept(this, data); // ArgumentList
+                }
+                return data;
+
+            case XParserTreeConstants.JJTARGUMENTLIST:
+                List<String> argStrings = new ArrayList<>();
+                int totalLen = 0;
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    String formattedArg = formatSubTree(node.getChild(i));
+                    argStrings.add(formattedArg);
+                    totalLen += formattedArg.length();
+                }
+
+                append("(");
+                if (totalLen > maxLineLength && !argStrings.isEmpty()) {
+                    indent();
+                    for (int i = 0; i < argStrings.size(); i++) {
+                        nl();
+                        append(argStrings.get(i));
+                        if (i < argStrings.size() - 1) append(",");
+                    }
+                    outdent();
+                    nl();
+                } else {
+                    for (int i = 0; i < argStrings.size(); i++) {
+                        if (i > 0) append(", ");
+                        append(argStrings.get(i));
+                    }
+                }
+                append(")");
+                return data;
+
+            case XParserTreeConstants.JJTPARENTHESIZEDEXPR:
+                append("(");
+                if (node.jjtGetNumChildren() > 0) {
+                    node.childrenAccept(this, data);
+                }
+                append(")");
+                return data;
+
+            case XParserTreeConstants.JJTEXPR:
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i > 0) append(", ");
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                return data;
+
+            case XParserTreeConstants.JJTRANGEEXPR:
+                if (node.jjtGetNumChildren() == 2) {
+                    node.getChild(0).jjtAccept(this, data);
+                    append(" to ");
+                    node.getChild(1).jjtAccept(this, data);
+                    return data;
+                }
+                break;
+
+            case XParserTreeConstants.JJTADDITIVEEXPR:
+            case XParserTreeConstants.JJTMULTIPLICATIVEEXPR:
+            case XParserTreeConstants.JJTCOMPARISONEXPR:
+            case XParserTreeConstants.JJTANDEXPR:
+            case XParserTreeConstants.JJTOREXPR:
+                if (node.jjtGetNumChildren() == 2) {
+                    node.getChild(0).jjtAccept(this, data);
+                    if (node.getValue() != null) {
+                        append(" ");
+                        append(node.getValue());
+                        append(" ");
+                    } else {
+                        // Fallback, should not happen if value is populated
+                        append(" ");
+                    }
+                    node.getChild(1).jjtAccept(this, data);
+                    return data;
+                }
+                break;
+
+            case XParserTreeConstants.JJTFUNCTIONDECL:
+                nl();
+                append("declare function ");
+                node.getChild(0).jjtAccept(this, data); // name
+                for (int i = 1; i < node.jjtGetNumChildren(); i++) {
+                    if (node.getChild(i).getId() == XParserTreeConstants.JJTSEQUENCETYPE) {
+                        append(" as ");
+                    }
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                append(";");
+                nl();
+                return data;
+
+            case XParserTreeConstants.JJTFUNCTIONBODY:
+                space();
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTENCLOSEDEXPR:
+                for (int i=0; i<node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTPARAMLIST:
+                append("(");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i > 0) append(", ");
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                append(")");
+                return data;
+
+
+            case XParserTreeConstants.JJTVERSIONDECL:
+                // Not fully parsing children correctly, just a simple string for now if possible
+                append("xquery version ");
+                if (node.jjtGetNumChildren() > 0) {
+                    node.getChild(0).jjtAccept(this, data);
+                }
+                append(";");
+                nl();
+                return data;
+
+            case XParserTreeConstants.JJTNAMESPACEDECL:
+                append("declare namespace ");
+                node.getChild(0).jjtAccept(this, data);
+                append(" = ");
+                node.getChild(1).jjtAccept(this, data);
+                append(";");
+                nl();
+                return data;
+
+            case XParserTreeConstants.JJTMODULEIMPORT:
+                append("import module ");
+                int childIdx = 0;
+                if (node.getChild(childIdx).getId() == XParserTreeConstants.JJTNCNAME) {
+                    append("namespace ");
+                    node.getChild(childIdx).jjtAccept(this, data);
+                    append(" = ");
+                    childIdx++;
+                }
+                node.getChild(childIdx).jjtAccept(this, data); // URI
+                childIdx++;
+                if (childIdx < node.jjtGetNumChildren()) {
+                    append(" at ");
+                    for (int i = childIdx; i < node.jjtGetNumChildren(); i++) {
+                        if (i > childIdx) append(", ");
+                        node.getChild(i).jjtAccept(this, data);
+                    }
+                }
+                append(";");
+                nl();
+                return data;
+
+            default:
+                if (node.getValue() != null) {
+                    append(node.getValue());
+                } else {
+                    node.childrenAccept(this, data);
+                }
+                return data;
+        }
+
+        return super.visit(node, data);
+    }
+}

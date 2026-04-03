@@ -1,7 +1,7 @@
 package xquery;
 
 import org.junit.Test;
-import org.w3c.xq30.format.XQueryFormatter;
+import org.w3c.xq30.format.AstXQueryFormatter;
 import org.w3c.xq30.format.XsltFormatter;
 
 import static org.junit.Assert.*;
@@ -17,21 +17,21 @@ public class FormatterTest {
 
     @Test
     public void testFormatSimpleExpression() {
-        String result = XQueryFormatter.format("1 + 2");
+        String result = AstXQueryFormatter.format("1 + 2");
         assertNotNull(result);
         assertTrue("Should contain '1 + 2'", result.contains("1 + 2"));
     }
 
     @Test
     public void testFormatPreservesStringLiterals() {
-        String result = XQueryFormatter.format("\"hello world\"");
+        String result = AstXQueryFormatter.format("\"hello world\"");
         assertTrue("Should preserve string literal", result.contains("\"hello world\""));
     }
 
     @Test
     public void testFormatInvalidXQueryDoesNotCrash() {
         String input = "this is not valid xquery {{{}}}}}}";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         // Should not throw — either returns reformatted or partial result
         assertNotNull("Should not return null for invalid input", result);
     }
@@ -42,7 +42,7 @@ public class FormatterTest {
 
     @Test
     public void testFormatVersionDecl() {
-        String result = XQueryFormatter.format("xquery version \"3.0\"; 1+2");
+        String result = AstXQueryFormatter.format("xquery version \"3.0\"; 1+2");
         assertTrue("Should start with 'xquery version'",
                    result.startsWith("xquery version \"3.0\";"));
     }
@@ -54,7 +54,7 @@ public class FormatterTest {
     @Test
     public void testFormatFlworOnOneLine() {
         String input = "let $x := 1 return $x";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("'let' should be present", result.contains("let"));
         assertTrue("'return' should be present", result.contains("return"));
         assertTrue("':=' should be preserved", result.contains(":="));
@@ -64,7 +64,7 @@ public class FormatterTest {
     @Test
     public void testFormatForFlwor() {
         String input = "for $x in (1,2,3) return $x * 2";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain 'for $x in'", result.contains("for $x in"));
         assertTrue("Should contain 'return'", result.contains("return"));
     }
@@ -72,7 +72,7 @@ public class FormatterTest {
     @Test
     public void testFormatNestedFlwor() {
         String input = "for $x in (1,2) let $y := $x * 2 where $y > 1 order by $y return $y";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain 'for'", result.contains("for"));
         assertTrue("Should contain 'let'", result.contains("let"));
         assertTrue("Should contain 'where'", result.contains("where"));
@@ -87,7 +87,7 @@ public class FormatterTest {
     @Test
     public void testFormatFunctionDecl() {
         String input = "declare function local:foo($x as xs:integer) as xs:string { string($x) };";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain 'declare function'",
                    result.contains("declare function"));
         assertTrue("Should contain opening brace", result.contains("{"));
@@ -97,7 +97,7 @@ public class FormatterTest {
     @Test
     public void testFormatFunctionBody() {
         String input = "declare function local:add($a, $b) { $a + $b }; local:add(1, 2)";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain function declaration", result.contains("declare function"));
         assertTrue("Should contain '$a + $b'", result.contains("$a + $b"));
     }
@@ -109,7 +109,7 @@ public class FormatterTest {
     @Test
     public void testFormatIfThenElse() {
         String input = "if (1 = 1) then 'yes' else 'no'";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain 'if'", result.contains("if"));
         assertTrue("Should contain 'then'", result.contains("then"));
         assertTrue("Should contain 'else'", result.contains("else"));
@@ -122,7 +122,7 @@ public class FormatterTest {
     @Test
     public void testFormatNamespaceDecl() {
         String input = "declare namespace foo = \"http://example.com\"; 1";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain namespace declaration",
                    result.contains("declare namespace foo"));
     }
@@ -130,7 +130,7 @@ public class FormatterTest {
     @Test
     public void testFormatModuleImport() {
         String input = "import module namespace m = \"http://example.com\" at \"/lib/m.xqy\"; 1";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain import", result.contains("import module namespace"));
     }
 
@@ -141,7 +141,7 @@ public class FormatterTest {
     @Test
     public void testFormatBracesOnSameLine() {
         String input = "declare function local:test() { 42 }; 1";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         // Opening brace should be on the same line as declare
         String[] lines = result.split("\n");
         boolean foundBraceOnDeclLine = false;
@@ -157,7 +157,7 @@ public class FormatterTest {
     @Test
     public void testFormatIndentWithSpaces() {
         String input = "declare function local:test() { 42 }; 1";
-        String result = XQueryFormatter.format(input, 4, true);
+        String result = AstXQueryFormatter.format(input, 4, true);
         // Should use 4-space indent inside function body
         assertNotNull(result);
     }
@@ -165,7 +165,7 @@ public class FormatterTest {
     @Test
     public void testFormatIndentWithTabs() {
         String input = "declare function local:test() { 42 }; 1";
-        String result = XQueryFormatter.format(input, 1, false);
+        String result = AstXQueryFormatter.format(input, 1, false);
         assertNotNull(result);
     }
 
@@ -176,14 +176,14 @@ public class FormatterTest {
     @Test
     public void testFormatPreservesDollarSign() {
         String input = "let $x := 1 return $x";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Dollar signs should be preserved", result.contains("$x"));
     }
 
     @Test
     public void testFormatPreservesOperators() {
         String input = "1 + 2 - 3 * 4 div 5";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain '+'", result.contains("+"));
         assertTrue("Should contain '-'", result.contains("-"));
         assertTrue("Should contain '*'", result.contains("*"));
@@ -193,14 +193,14 @@ public class FormatterTest {
     @Test
     public void testFormatPreservesBindingOperator() {
         String input = "let $x := 42 return $x";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should preserve ':='", result.contains(":="));
     }
 
     @Test
     public void testFormatPreservesCommas() {
         String input = "(1, 2, 3)";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Should contain commas", result.contains(","));
     }
 
@@ -211,24 +211,24 @@ public class FormatterTest {
     @Test
     public void testFormatIdempotentSimple() {
         String input = "let $x := 1 return $x";
-        String first = XQueryFormatter.format(input);
-        String second = XQueryFormatter.format(first);
+        String first = AstXQueryFormatter.format(input);
+        String second = AstXQueryFormatter.format(first);
         assertEquals("Formatting should be idempotent", first, second);
     }
 
     @Test
     public void testFormatIdempotentFunction() {
         String input = "declare function local:foo($x) { $x * 2 }; local:foo(21)";
-        String first = XQueryFormatter.format(input);
-        String second = XQueryFormatter.format(first);
+        String first = AstXQueryFormatter.format(input);
+        String second = AstXQueryFormatter.format(first);
         assertEquals("Formatting should be idempotent", first, second);
     }
 
     @Test
     public void testFormatIdempotentVersionDecl() {
         String input = "xquery version \"3.0\"; declare namespace ns = \"http://example.com\"; 1 + 2";
-        String first = XQueryFormatter.format(input);
-        String second = XQueryFormatter.format(first);
+        String first = AstXQueryFormatter.format(input);
+        String second = AstXQueryFormatter.format(first);
         assertEquals("Formatting should be idempotent", first, second);
     }
 
@@ -239,7 +239,7 @@ public class FormatterTest {
     @Test
     public void testFormatSemicolonAfterDeclarations() {
         String input = "declare namespace foo = \"urn:foo\"; declare namespace bar = \"urn:bar\"; 1";
-        String result = XQueryFormatter.format(input);
+        String result = AstXQueryFormatter.format(input);
         assertTrue("Semicolons should be preserved",
                    result.contains(";"));
     }

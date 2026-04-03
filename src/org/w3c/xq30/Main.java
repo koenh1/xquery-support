@@ -1,6 +1,6 @@
 package org.w3c.xq30;
 
-import org.w3c.xq30.format.XQueryFormatter;
+import org.w3c.xq30.format.AstXQueryFormatter;
 import org.w3c.xq30.format.XsltFormatter;
 import org.w3c.xq30.lsp.ServerLauncher;
 
@@ -178,7 +178,7 @@ public class Main {
         String formatted;
         if (fileName.endsWith(".xq") || fileName.endsWith(".xquery") || fileName.endsWith(".xqm")
                 || fileName.endsWith(".xqy") || fileName.endsWith(".xql")) {
-            formatted = XQueryFormatter.format(content);
+            formatted = AstXQueryFormatter.format(content);
         } else if (fileName.endsWith(".xsl") || fileName.endsWith(".xslt") || fileName.endsWith(".xml")) {
             formatted = XsltFormatter.format(content);
         } else {
