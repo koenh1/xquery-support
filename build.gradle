@@ -1,0 +1,214 @@
+plugins {
+    id 'java'
+    id 'eclipse'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Grammar spec parameters (configurable via -P flags)
+// ---------------------------------------------------------------------------
+ext {
+    grammarSpec1 = project.findProperty('spec1') ?: 'xquery30'
+    grammarSpec2 = project.findProperty('spec2') ?: 'update'
+    grammarSpec3 = project.findProperty('spec3') ?: 'dummy'
+}
+
+def generatedSrcDir = layout.buildDirectory.dir('generated-src/xq30')
+
+// ---------------------------------------------------------------------------
+// Code generation pipeline: xpath-grammar.xml → XSLT → JJTree → JavaCC
+// ---------------------------------------------------------------------------
+
+// Step 1: Extract grammar subset using strip.xsl
+tasks.register('extractGrammar') {
+    description = 'Extract grammar subset from xpath-grammar.xml using strip.xsl'
+
+    def grammarFile = file('xpath-grammar.xml')
+    def stripXsl = file('src/strip.xsl')
+    def outputFile = layout.buildDirectory.file('generated-src/grammar.xml')
+
+    inputs.files grammarFile, stripXsl
+    inputs.property 'spec1', grammarSpec1
+    inputs.property 'spec2', grammarSpec2
+    inputs.property 'spec3', grammarSpec3
+    outputs.file outputFile
+
+    doLast {
+        def outFile = outputFile.get().asFile
+        outFile.parentFile.mkdirs()
+
+        ant.xslt(
+            style: stripXsl.absolutePath,
+            in: grammarFile.absolutePath,
+            out: outFile.absolutePath,
+            force: 'yes'
+        ) {
+            param(name: 'spec1', expression: grammarSpec1)
+            param(name: 'spec2', expression: grammarSpec2)
+            param(name: 'spec3', expression: grammarSpec3)
+        }
+    }
+}
+
+// Step 2: Generate JJTree .jjt file from extracted grammar using jjtree.xsl (requires Saxon)
+tasks.register('generateJjtFile') {
+    description = 'Generate JJTree .jjt file from grammar using jjtree.xsl'
+    dependsOn 'extractGrammar'
+
+    def grammarXml = layout.buildDirectory.file('generated-src/grammar.xml')
+    def jjtreeXsl = file('src/jjtree.xsl')
+    def javaccXsl = file('src/javacc.xsl')
+    def outputFile = generatedSrcDir.map { it.file('org/w3c/xq30/xpath-grammar.jjt') }
+
+    inputs.files grammarXml, jjtreeXsl, javaccXsl
+    outputs.file outputFile
+
+    doLast {
+        def outFile = outputFile.get().asFile
+        outFile.parentFile.mkdirs()
+
+        // Use Saxon as the XSLT processor (jjtree.xsl imports javacc.xsl)
+        ant.xslt(
+            style: jjtreeXsl.absolutePath,
+            in: grammarXml.get().asFile.absolutePath,
+            out: outFile.absolutePath,
+            force: 'yes'
+        ) {
+            classpath {
+                configurations.saxon.each {
+                    pathelement(path: it.absolutePath)
+                }
+            }
+            factory(name: 'net.sf.saxon.TransformerFactoryImpl')
+        }
+    }
+}
+
+// Step 3: Run JJTree on the .jjt file
+tasks.register('runJjtree', JavaExec) {
+    description = 'Run JJTree to generate .jj file and Java support files'
+    dependsOn 'generateJjtFile'
+
+    def outputDir = generatedSrcDir.map { it.dir('org/w3c/xq30') }
+    def jjtFile = generatedSrcDir.map { it.file('org/w3c/xq30/xpath-grammar.jjt') }
+
+    inputs.file jjtFile
+    outputs.dir outputDir
+
+    classpath = configurations.javacc
+    mainClass = 'jjtree'
+    args = [
+        "-OUTPUT_DIRECTORY=${outputDir.get().asFile.absolutePath}",
+        jjtFile.get().asFile.absolutePath
+    ]
+}
+
+// Step 4: Run JavaCC on the .jj file
+tasks.register('runJavacc', JavaExec) {
+    description = 'Run JavaCC to generate parser Java files'
+    dependsOn 'runJjtree'
+
+    def outputDir = generatedSrcDir.map { it.dir('org/w3c/xq30') }
+    def jjFile = generatedSrcDir.map { it.file('org/w3c/xq30/xpath-grammar.jj') }
+
+    inputs.file jjFile
+    outputs.dir outputDir
+
+    classpath = configurations.javacc
+    mainClass = 'javacc'
+    args = [
+        "-OUTPUT_DIRECTORY=${outputDir.get().asFile.absolutePath}",
+        '-JAVA_UNICODE_ESCAPE=true',
+        jjFile.get().asFile.absolutePath
+    ]
+}
+
+// Step 5: Copy hand-written SimpleNode.java over the JJTree-generated default
+tasks.register('overlayHandWritten', Copy) {
+    description = 'Override JJTree-generated SimpleNode.java with hand-written version'
+    dependsOn 'runJavacc'
+
+    from('src/org/w3c/xq30') {
+        include 'SimpleNode.java'
+    }
+    into generatedSrcDir.map { it.dir('org/w3c/xq30') }
+}
+
+sourceSets {
+    main {
+        java {
+            // Hand-written source files from src/
+            srcDir 'src'
+
+            // Generated source files from the code generation pipeline
+            srcDir generatedSrcDir
+
+            // Only include .java files (src/ also contains .xsl, .xml, .txt etc.)
+            include '**/*.java'
+
+            // Exclude the hand-written SimpleNode.java from src/org/w3c/xq30/
+            // because the overlayHandWritten task copies it into the generated dir
+            // (preventing duplicate class errors)
+            exclude { FileTreeElement e ->
+                // Only exclude files from the src/ directory that would clash
+                // with generated files in the generated-src directory
+                def srcXq30 = file('src/org/w3c/xq30').absolutePath
+                e.file.absolutePath.startsWith(srcXq30) && e.name == 'SimpleNode.java'
+            }
+        }
+        resources {
+            srcDir 'src'
+            include '**/*.properties'
+        }
+    }
+    test {
+        java {
+            srcDir 'test'
+        }
+    }
+}
+
+// Wire code generation into the compile task
+tasks.named('compileJava') {
+    dependsOn 'overlayHandWritten'
+}
+
+// ---------------------------------------------------------------------------
+// Dependencies
+// ---------------------------------------------------------------------------
+configurations {
+    javacc  // JavaCC/JJTree code generation tool
+    saxon   // Saxon XSLT processor for grammar transformation
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // JavaCC parser generator (used by runJjtree and runJavacc tasks)
+    javacc 'net.java.dev.javacc:javacc:7.0.13'
+
+    // Saxon-HE for XSLT processing (build-time only, used by generateJjtFile)
+    saxon 'net.sf.saxon:Saxon-HE:12.5'
+
+    // JUnit 4 for tests
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// ---------------------------------------------------------------------------
+// JAR configuration
+// ---------------------------------------------------------------------------
+jar {
+    manifest {
+        attributes(
+            'Main-Class': 'org.w3c.xq30.XParseTree',
+            'Created-By': 'Gradle'
+        )
+    }
+}

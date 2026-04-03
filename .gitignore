@@ -1,0 +1,17 @@
+# Gradle
+.gradle-home/
+.gradle/
+build/
+
+# IDE
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.DS_Store
+lib/
+test/marklogic-ext/
+src/org/w3c/xq30/
+gradle/
+src/build.xml
