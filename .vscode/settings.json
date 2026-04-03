@@ -1,0 +1,13 @@
+{
+    "java.project.sourcePaths": [
+        "src",
+        "test",
+        "build/generated-src/xq30"
+    ],
+    "java.project.outputPath": "build/classes",
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "java.test.config": {
+        "workingDirectory": "${workspaceFolder}"
+    },
+    "java.debug.settings.onBuildFailureProceed": true
+}

@@ -1182,6 +1182,17 @@ ErrorVal ::= "$" VarName
   </g:production>
 
   <g:production name="CatchErrorList" if="xquery30">
+    <g:choice>
+      <g:sequence>
+        <g:string>(</g:string>
+        <g:ref name="VarRef"/>
+        <g:string>)</g:string>
+      </g:sequence>
+      <g:ref name="CatchErrorList2"/>
+    </g:choice>
+  </g:production>
+
+  <g:production name="CatchErrorList2" if="xquery30">
     <g:ref name="NameTest"/>
     <g:zeroOrMore>
       <g:string>|</g:string>
@@ -1544,6 +1555,10 @@ ErrorVal ::= "$" VarName
       </g:sequence>
       <g:sequence not-if="xcore">
         <g:string process-value="yes">following</g:string>
+        <g:string>::</g:string>
+      </g:sequence>
+      <g:sequence not-if="xcore">
+        <g:string process-value="yes">property</g:string>
         <g:string>::</g:string>
       </g:sequence>
       <g:sequence if="xcore xpath1 xpath20 xpath30 xslt2-patterns">
@@ -1926,6 +1941,7 @@ ErrorVal ::= "$" VarName
       <g:ref name="CompTextConstructor"/>
       <g:ref name="CompCommentConstructor"/>
       <g:ref name="CompPIConstructor"/>
+      <g:ref name="ObjectNodeConstructor" if="xquery30" lookahead="2"/>
     </g:choice>
   </g:production>
 
@@ -2049,6 +2065,27 @@ ErrorVal ::= "$" VarName
       <g:ref name="Expr"/>
     </g:optional>
     <g:ref name="Rbrace"/>
+  </g:production>
+
+  <!-- MarkLogic object-node constructor:
+       object-node { StringLiteral : ExprSingle (, StringLiteral : ExprSingle)* } -->
+  <g:production name="ObjectNodeConstructor" if="xquery30">
+    <g:string>object-node</g:string>
+    <g:ref name="Lbrace"/>
+    <g:optional name="OptionalObjectNodeEntries">
+      <g:ref name="ObjectNodeEntry"/>
+      <g:zeroOrMore>
+        <g:string>,</g:string>
+        <g:ref name="ObjectNodeEntry"/>
+      </g:zeroOrMore>
+    </g:optional>
+    <g:ref name="Rbrace"/>
+  </g:production>
+
+  <g:production name="ObjectNodeEntry" if="xquery30">
+    <g:ref name="StringLiteral"/>
+    <g:string>:</g:string>
+    <g:ref name="ExprSingle"/>
   </g:production>
 
   <!-- ] end Constructor -->

@@ -1,6 +1,5 @@
 plugins {
     id 'java'
-    id 'eclipse'
     id 'application'
     id 'com.gradleup.shadow' version '8.3.5'
 }
@@ -174,7 +173,7 @@ sourceSets {
     }
     test {
         java {
-            srcDir 'test'
+            srcDirs = ['test']
         }
     }
 }
@@ -182,6 +181,28 @@ sourceSets {
 // Wire code generation into the compile task
 tasks.named('compileJava') {
     dependsOn 'overlayHandWritten'
+}
+
+// Eclipse classpath for VSCode/Antigravity IDE support
+// (JDT language server needs .classpath to resolve test sources)
+apply plugin: 'eclipse'
+
+eclipse {
+    classpath {
+        file {
+            whenMerged { cp ->
+                // Deduplicate entries with the same path
+                def seen = new HashSet()
+                cp.entries.removeAll { entry ->
+                    if (entry.respondsTo('getPath')) {
+                        !seen.add(entry.path)
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
