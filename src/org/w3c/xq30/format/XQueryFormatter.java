@@ -66,6 +66,8 @@ public class XQueryFormatter {
         StringBuilder sb = new StringBuilder();
         int depth = 0;
         boolean atLineStart = true;  // true when we're at the beginning of a line (need indent)
+        String lastStartKw = "";
+        boolean inXmlTag = false;
 
         for (int i = 0; i < tokens.size(); i++) {
             Token tok = tokens.get(i);
@@ -74,17 +76,32 @@ public class XQueryFormatter {
             Token next = i < tokens.size() - 1 ? tokens.get(i + 1) : null;
             String lower = img.toLowerCase();
 
+            // Delay setting inXmlTag to false until AFTER the > is printed
+            if (img.equals("<") || img.equals("</")) {
+                if (isTagStart(tok, prev)) inXmlTag = true;
+            }
+
+            if (inXmlTag && img.trim().isEmpty() && !img.isEmpty()) {
+                continue;
+            }
+
+            // Notice we use the "enter" or "in" state here
+            boolean isBlockBrace = !inXmlTag;
+
             // === Closing brace: dedent, new line ===
-            if (img.equals("}")) {
+            if (img.equals("}") && isBlockBrace) {
                 depth = Math.max(0, depth - 1);
-                newline(sb, depth, indent);
+                if (!atLineStart) {
+                    newline(sb, depth, indent);
+                    atLineStart = true;
+                }
+                writeIndent(sb, atLineStart, depth, indent);
                 sb.append("}");
                 atLineStart = false;
+                lastStartKw = "}";
 
-                // Semicolon or comma after } stays on same line
-                // Otherwise add newline
                 if (next != null && !next.image.equals(";") && !next.image.equals(",")
-                    && !next.image.equals(")") && !next.image.equals("}")) {
+                    && !next.image.equals(")") && !next.image.equals("}") && !next.image.equals("</")) {
                     newline(sb, depth, indent);
                     atLineStart = true;
                 }
@@ -104,8 +121,8 @@ public class XQueryFormatter {
             }
 
             // === Opening brace: same line, indent next ===
-            if (img.equals("{")) {
-                if (!atLineStart) sb.append(" ");
+            if (img.equals("{") && isBlockBrace) {
+                if (!atLineStart && needsSpaceBefore(img, prev, inXmlTag)) sb.append(" ");
                 sb.append("{");
                 depth++;
                 newline(sb, depth, indent);
@@ -117,10 +134,13 @@ public class XQueryFormatter {
             if (FLWOR_START.contains(lower) && !isAfterOpenParen(prev)) {
                 if (!atLineStart) {
                     newline(sb, depth, indent);
+                    atLineStart = true;
                 }
-                writeIndent(sb, atLineStart, depth, indent);
+                int extra = isContinuation(lower, lastStartKw) ? 1 : 0;
+                writeIndent(sb, atLineStart, depth + extra, indent);
                 sb.append(img);
                 atLineStart = false;
+                lastStartKw = lower;
                 continue;
             }
 
@@ -128,41 +148,55 @@ public class XQueryFormatter {
             if (DEDENT_BEFORE.contains(lower)) {
                 if (!atLineStart) {
                     newline(sb, depth, indent);
+                    atLineStart = true;
                 }
-                writeIndent(sb, atLineStart, depth, indent);
+                int extra = isContinuation(lower, lastStartKw) ? 1 : 0;
+                writeIndent(sb, atLineStart, depth + extra, indent);
                 sb.append(img);
                 atLineStart = false;
+                lastStartKw = lower;
                 continue;
             }
 
             // === Clause keywords (where, order, group, count, catch): new line at depth ===
             if (CLAUSE_KEYWORDS.contains(lower) && !atLineStart) {
                 newline(sb, depth, indent);
-                writeIndent(sb, true, depth, indent);
+                atLineStart = true;
+                int extra = isContinuation(lower, lastStartKw) ? 1 : 0;
+                writeIndent(sb, atLineStart, depth + extra, indent);
                 sb.append(img);
                 atLineStart = false;
+                lastStartKw = lower;
                 continue;
             }
 
             // === declare: new line at top level ===
             if (lower.equals("declare") && !atLineStart) {
                 newline(sb, depth, indent);
-                writeIndent(sb, true, depth, indent);
+                atLineStart = true;
+                writeIndent(sb, atLineStart, depth, indent);
                 sb.append(img);
                 atLineStart = false;
+                lastStartKw = "declare";
                 continue;
             }
 
             // === Regular token ===
             if (atLineStart) {
-                writeIndent(sb, true, depth, indent);
+                int extra = isContinuation(lower, lastStartKw) ? 1 : 0;
+                writeIndent(sb, true, depth + extra, indent);
                 sb.append(img);
                 atLineStart = false;
+                if (lower.matches("^[a-z]+$")) lastStartKw = lower;
             } else {
-                if (needsSpaceBefore(img, prev)) {
+                if (needsSpaceBefore(img, prev, inXmlTag)) {
                     sb.append(" ");
                 }
                 sb.append(img);
+            }
+
+            if (img.equals(">") || img.equals("/>")) {
+                if (inXmlTag) inXmlTag = false;
             }
         }
 
@@ -192,16 +226,59 @@ public class XQueryFormatter {
         }
     }
 
+    private static boolean isContinuation(String currentKw, String lastStartKw) {
+        if (lastStartKw == null || lastStartKw.isEmpty()) return false;
+        switch (currentKw) {
+            case "let": case "where": case "order": case "group": case "count": case "return":
+                return Set.of("for", "let", "where", "order", "group", "count").contains(lastStartKw);
+            case "catch":
+                return Set.of("try", "catch").contains(lastStartKw);
+            default:
+                return false;
+        }
+    }
+
     private static boolean isAfterOpenParen(Token prev) {
         return prev != null && prev.image.equals("(");
     }
 
-    private static boolean needsSpaceBefore(String current, Token prev) {
+    private static boolean isTagStart(Token current, Token prev) {
+        if (!current.image.equals("<") && !current.image.equals("</")) return false;
+        if (current.image.equals("</")) return true;
+        if (prev == null) return true;
+        String p = prev.image;
+        if (p.matches("^[a-zA-Z_][a-zA-Z0-9_:\\.\\-]*$")) return false; 
+        if (p.matches("^[0-9]+.*")) return false;
+        if (p.equals(")") || p.equals("]") || p.equals("}") || p.equals("\"") || p.equals("'")) return false;
+        return true;
+    }
+
+    private static boolean needsSpaceBefore(String current, Token prev, boolean inXmlTag) {
         if (prev == null) return false;
         String p = prev.image;
 
+        if (inXmlTag) {
+            if (p.equals("<") || p.equals("</")) return false;
+            if (current.equals(">") || current.equals("/>")) return false;
+            if (current.equals("=") || p.equals("=")) return false;
+            if (current.equals("{") || p.equals("{")) return false;
+            if (current.equals("}") || p.equals("}")) return false;
+        }
+
+        // No space between XML tags and enclosed expressions
+        if (p.equals(">") && current.equals("{")) return false;
+        if (p.equals("}") && current.equals("</")) return false;
+
         // No space after opening delimiters
         if (p.equals("(") || p.equals("[") || p.equals("$") || p.equals("@")) return false;
+        // Space before open paren only for specific control keywords
+        if (current.equals("(")) {
+            if (p.equals("if") || p.equals("switch") || p.equals("typeswitch") || 
+                p.equals("catch") || p.equals("return") || p.equals("in") || 
+                p.equals("as") || p.equals("of")) return true;
+            if (p.matches("^[a-zA-Z_][a-zA-Z0-9_:\\.\\-]*$")) return false;
+            return true;
+        }
         // No space before closing delimiters or punctuation
         if (current.equals(")") || current.equals("]") || current.equals(",")
             || current.equals(";") || current.equals(":")) return false;
