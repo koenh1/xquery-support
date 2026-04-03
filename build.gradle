@@ -21,6 +21,7 @@ ext {
     grammarSpec1 = project.findProperty('spec1') ?: 'xquery30'
     grammarSpec2 = project.findProperty('spec2') ?: 'update'
     grammarSpec3 = project.findProperty('spec3') ?: 'dummy'
+    debugParser = project.hasProperty('debugParser')
 }
 
 def generatedSrcDir = layout.buildDirectory.dir('generated-src/xq30')
@@ -126,11 +127,18 @@ tasks.register('runJavacc', JavaExec) {
 
     classpath = configurations.javacc
     mainClass = 'javacc'
-    args = [
-        "-OUTPUT_DIRECTORY=${outputDir.get().asFile.absolutePath}",
-        '-JAVA_UNICODE_ESCAPE=true',
-        jjFile.get().asFile.absolutePath
-    ]
+    doFirst {
+        def javaccArgs = [
+            "-OUTPUT_DIRECTORY=${outputDir.get().asFile.absolutePath}",
+            '-JAVA_UNICODE_ESCAPE=true',
+        ]
+        if (debugParser) {
+            javaccArgs += '-DEBUG_PARSER=true'
+            javaccArgs += '-DEBUG_LOOKAHEAD=true'
+        }
+        javaccArgs += jjFile.get().asFile.absolutePath
+        args = javaccArgs
+    }
 }
 
 // Step 5: Copy hand-written SimpleNode.java over the JJTree-generated default

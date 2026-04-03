@@ -54,7 +54,7 @@ public class Xq2xml {
 	 * @param tree      input tree root.
 	 */
 	public static void convert(String prefix, PrintWriter outWriter, SimpleNode tree) {
-		if (tree.children!=null&&tree.children.length==1&&tree.getUserValue()==null) {
+		if (tree.children!=null&&tree.children.length==1&&tree.m_value ==null) {
 			convert(prefix,outWriter,(SimpleNode)tree.children[0]);
 			return;
 		}

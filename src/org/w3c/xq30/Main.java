@@ -4,30 +4,43 @@ import org.w3c.xq30.format.XQueryFormatter;
 import org.w3c.xq30.format.XsltFormatter;
 import org.w3c.xq30.lsp.ServerLauncher;
 
+import java.io.File;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Main entry point with CLI switches.
  * <ul>
  *   <li>{@code --lsp} — Start the LSP language server (stdin/stdout)</li>
  *   <li>{@code --format <file>} — Format a file and print to stdout</li>
- *   <li>(default) — Legacy XParseTree behavior</li>
+ *   <li>{@code [options] <paths...>} — Parse XQuery files</li>
+ *   <li>{@code --help} — Show usage</li>
  * </ul>
+ *
+ * Parse options:
+ * <ul>
+ *   <li>{@code -xml} — Output XML representation of parsed files</li>
+ *   <li>{@code -verbose} — Output the AST tree for parsed files</li>
+ *   <li>{@code -continue-on-error} — Continue parsing remaining files after an error</li>
+ * </ul>
+ * Default parse behavior: print file name and any error, exit on first error.
  */
 public class Main {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
-            // Default: legacy XParseTree entry point
-            XParseTree.main(args);
+            printHelp();
             return;
         }
 
         switch (args[0]) {
             case "--lsp":
                 ServerLauncher.main(args);
-                break;
+                return;
 
             case "--format":
                 if (args.length < 2) {
@@ -35,17 +48,126 @@ public class Main {
                     System.exit(1);
                 }
                 formatFile(args[1]);
-                break;
+                return;
 
             case "--help":
                 printHelp();
-                break;
-
-            default:
-                // Pass through to XParseTree for backward compatibility
-                XParseTree.main(args);
-                break;
+                return;
         }
+
+        // Parse mode: collect options and paths
+        boolean xmlOutput = false;
+        boolean verbose = false;
+        boolean continueOnError = false;
+        List<String> paths = new ArrayList<>();
+
+        for (String arg : args) {
+            switch (arg) {
+                case "-xml":
+                    xmlOutput = true;
+                    break;
+                case "-verbose":
+                    verbose = true;
+                    break;
+                case "-continue-on-error":
+                    continueOnError = true;
+                    break;
+                default:
+                    paths.add(arg);
+                    break;
+            }
+        }
+
+        if (paths.isEmpty()) {
+            System.err.println("Error: no files or directories specified");
+            System.exit(1);
+        }
+
+        int errorCount = parsePaths(paths, xmlOutput, verbose, continueOnError);
+        if (errorCount > 0) {
+            System.exit(1);
+        }
+    }
+
+    /**
+     * Parse all given paths (files/directories).
+     * Returns the number of errors encountered.
+     */
+    private static int parsePaths(List<String> paths, boolean xmlOutput,
+                                   boolean verbose, boolean continueOnError) {
+        XParseTree p = new XParseTree();
+        int errorCount = 0;
+
+        for (String pathStr : paths) {
+            File root = new File(pathStr);
+            List<File> files = collectXQueryFiles(root);
+            for (File file : files) {
+                String relativePath = root.isDirectory()
+                        ? root.toURI().relativize(file.toURI()).getPath()
+                        : file.getName();
+                try {
+                    Node module = p.parseModule(relativePath,
+                            Files.readString(file.toPath()));
+
+                    System.out.println(relativePath);
+
+                    if (verbose) {
+                        ((SimpleNode) module).dump("  ");
+                    }
+
+                    if (xmlOutput) {
+                        StringWriter sw = new StringWriter();
+                        Xq2xml.convert("", new PrintWriter(sw), (SimpleNode) module);
+                        System.out.println(sw);
+                    }
+                } catch (ParseException ex) {
+                    errorCount++;
+                    if (ex.currentToken != null) {
+                        System.err.println("ERROR: " + relativePath + ":"
+                                + ex.currentToken.beginLine + ":"
+                                + ex.currentToken.beginColumn + " "
+                                + ex.getMessage());
+                    } else {
+                        System.err.println("ERROR: " + relativePath + ": "
+                                + ex.getMessage());
+                    }
+                    if (!continueOnError) {
+                        return errorCount;
+                    }
+                } catch (Exception ex) {
+                    errorCount++;
+                    System.err.println("ERROR: " + relativePath + ": " + ex.getMessage());
+                    if (!continueOnError) {
+                        return errorCount;
+                    }
+                }
+            }
+        }
+        return errorCount;
+    }
+
+    /**
+     * Recursively collect all XQuery files (.xq, .xqy, .xquery, .xqm, .xql).
+     */
+    private static List<File> collectXQueryFiles(File file) {
+        List<File> result = new ArrayList<>();
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    result.addAll(collectXQueryFiles(child));
+                }
+            }
+        } else if (isXQueryFile(file.getName())) {
+            result.add(file);
+        }
+        return result;
+    }
+
+    private static boolean isXQueryFile(String name) {
+        return name.endsWith(".xq") || name.endsWith(".xqy")
+                || name.endsWith(".xquery") || name.endsWith(".xqm")
+                || name.endsWith(".xql");
     }
 
     private static void formatFile(String filePath) throws Exception {
@@ -55,7 +177,7 @@ public class Main {
 
         String formatted;
         if (fileName.endsWith(".xq") || fileName.endsWith(".xquery") || fileName.endsWith(".xqm")
-                || fileName.endsWith(".xqy")) {
+                || fileName.endsWith(".xqy") || fileName.endsWith(".xql")) {
             formatted = XQueryFormatter.format(content);
         } else if (fileName.endsWith(".xsl") || fileName.endsWith(".xslt") || fileName.endsWith(".xml")) {
             formatted = XsltFormatter.format(content);
@@ -72,9 +194,16 @@ public class Main {
         System.out.println("xquery-support — XQuery/XSLT tools");
         System.out.println();
         System.out.println("Usage:");
-        System.out.println("  (no args)          Parse directories (legacy mode)");
-        System.out.println("  --lsp              Start LSP language server");
-        System.out.println("  --format <file>    Format a file and print to stdout");
-        System.out.println("  --help             Show this help");
+        System.out.println("  [options] <path...>  Parse XQuery files/directories");
+        System.out.println("  --format <file>      Format a file and print to stdout");
+        System.out.println("  --lsp                Start LSP language server");
+        System.out.println("  --help               Show this help");
+        System.out.println();
+        System.out.println("Parse options:");
+        System.out.println("  -xml                 Output XML representation");
+        System.out.println("  -verbose             Output AST tree");
+        System.out.println("  -continue-on-error   Continue on parse errors (default: exit on first error)");
+        System.out.println();
+        System.out.println("Default: print file name and any error, exit on first error.");
     }
 }

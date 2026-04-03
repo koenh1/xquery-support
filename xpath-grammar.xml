@@ -197,8 +197,17 @@ VersionDecl ::= "xquery" (("encoding" StringLiteral) | ("version" StringLiteral
   </g:production>
 
   <g:production name="MainModule" if="xquery10 xquery30">
-    <g:ref name="Prolog"/>
-    <g:ref name="QueryBody"/>
+    <g:sequence>
+      <g:ref name="Prolog"/>
+      <g:ref name="QueryBody"/>
+    </g:sequence>
+    <g:zeroOrMore>
+      <g:ref name="Separator"/>
+      <g:optional>
+      <g:ref name="Prolog"/>
+      <g:ref name="QueryBody"/>
+      </g:optional>
+    </g:zeroOrMore>
   </g:production>
 
   <g:production name="LibraryModule" if="xquery10 xquery30">
@@ -465,7 +474,7 @@ VersionDecl ::= "xquery" (("encoding" StringLiteral) | ("version" StringLiteral
       </g:choice>
     </g:zeroOrMore>
     <g:choice>
-      <g:ref name="VarDecl"/>
+      <g:ref name="VarDecl" lookahead="2"/>
       <g:ref name="FunctionDecl"/>
     </g:choice>
   </g:production>
@@ -490,6 +499,9 @@ VersionDecl ::= "xquery" (("encoding" StringLiteral) | ("version" StringLiteral
 
   <g:production name="VarDecl" if="xcore xquery10 xquery30">
     <g:string if="xcore xquery10">declare</g:string>
+    <g:optional name="optionalPrivateQualifierForVarDecl" if="xquery30">
+      <g:string process-value="yes">private</g:string>
+    </g:optional>
     <g:string>variable</g:string>
     <g:string>$</g:string>
     <g:ref name="_QName_or_EQName" unfold="yes" if="xcore xquery10"/>
@@ -548,6 +560,9 @@ VersionDecl ::= "xquery" (("encoding" StringLiteral) | ("version" StringLiteral
     <g:string if="xcore xquery10">declare</g:string>
     <g:optional name="optionalUpdateQualifierForFunctionDecl" if="update" not-if="xquery30">
       <g:string process-value="yes">updating</g:string>
+    </g:optional>
+    <g:optional name="optionalPrivateQualifierForFunctionDecl" if="xquery30">
+      <g:string>private</g:string>
     </g:optional>
     <g:string>function</g:string>
     <g:ref name="_Function_QName_or_EQName" unfold="yes"/>
@@ -1177,7 +1192,9 @@ ErrorVal ::= "$" VarName
     <g:string>catch</g:string>
     <g:ref name="CatchErrorList"/>
     <g:ref name="Lbrace"/>
-    <g:ref name="Expr"/>
+    <g:optional>
+      <g:ref name="Expr"/>
+    </g:optional>
     <g:ref name="Rbrace"/>
   </g:production>
 
@@ -1549,6 +1566,10 @@ ErrorVal ::= "$" VarName
         <g:string process-value="yes">descendant-or-self</g:string>
         <g:string>::</g:string>
       </g:sequence>
+      <g:sequence if="xquery30">
+        <g:string process-value="yes">namespace</g:string>
+        <g:string>::</g:string>
+      </g:sequence>
       <g:sequence not-if="xcore">
         <g:string process-value="yes">following-sibling</g:string>
         <g:string>::</g:string>
@@ -1559,10 +1580,6 @@ ErrorVal ::= "$" VarName
       </g:sequence>
       <g:sequence not-if="xcore">
         <g:string process-value="yes">property</g:string>
-        <g:string>::</g:string>
-      </g:sequence>
-      <g:sequence if="xcore xpath1 xpath20 xpath30 xslt2-patterns">
-        <g:string process-value="yes">namespace</g:string>
         <g:string>::</g:string>
       </g:sequence>
     </g:choice>
@@ -1942,6 +1959,11 @@ ErrorVal ::= "$" VarName
       <g:ref name="CompCommentConstructor"/>
       <g:ref name="CompPIConstructor"/>
       <g:ref name="ObjectNodeConstructor" if="xquery30" lookahead="2"/>
+      <g:ref name="ArrayNodeConstructor" if="xquery30" lookahead="2"/>
+      <g:ref name="NullNodeConstructor" if="xquery30" lookahead="2"/>
+      <g:ref name="NumberNodeConstructor" if="xquery30" lookahead="2"/>
+      <g:ref name="BooleanNodeConstructor" if="xquery30" lookahead="2"/>
+      <g:ref name="BinaryNodeConstructor" if="xquery30" lookahead="2"/>
     </g:choice>
   </g:production>
 
@@ -2082,6 +2104,48 @@ ErrorVal ::= "$" VarName
     <g:ref name="Rbrace"/>
   </g:production>
 
+  <g:production name="ArrayNodeConstructor" if="xquery30">
+    <g:string>array-node</g:string>
+    <g:ref name="Lbrace"/>
+    <g:optional name="OptionalArrayNodeEntries">
+    <g:ref name="ExprSingle"/>
+      <g:zeroOrMore>
+        <g:string>,</g:string>
+        <g:ref name="ExprSingle"/>
+      </g:zeroOrMore>
+    </g:optional>
+    <g:ref name="Rbrace"/>
+  </g:production>
+
+  <g:production name="NullNodeConstructor" if="xquery30">
+    <g:string>null-node</g:string>
+    <g:ref name="Lbrace"/>
+    <g:ref name="Rbrace"/>
+  </g:production>
+
+  <g:production name="NumberNodeConstructor" if="xquery30">
+    <g:string>number-node</g:string>
+    <g:ref name="Lbrace"/>
+    <g:ref name="ExprSingle"/>
+    <g:ref name="Rbrace"/>
+  </g:production>
+
+
+  <g:production name="BinaryNodeConstructor" if="xquery30">
+    <g:string>binary</g:string>
+    <g:ref name="Lbrace"/>
+    <g:ref name="ExprSingle"/>
+    <g:ref name="Rbrace"/>
+  </g:production>
+
+  <g:production name="BooleanNodeConstructor" if="xquery30">
+    <g:string>boolean-node</g:string>
+    <g:ref name="Lbrace"/>
+    <g:ref name="ExprSingle"/>
+    <g:ref name="Rbrace"/>
+  </g:production>
+
+
   <g:production name="ObjectNodeEntry" if="xquery30">
     <g:ref name="StringLiteral"/>
     <g:string>:</g:string>
@@ -2200,11 +2264,49 @@ ErrorVal ::= "$" VarName
       <g:ref name="TextTest"/>
       <g:ref name="NamespaceNodeTest" if="xpath30 xquery30"/>
       <g:ref name="AnyKindTest"/>
+      <g:ref name="BinaryKindTest"/>
+      <g:ref name="ObjectNodeTest"/>
+      <g:ref name="ArrayNodeTest"/>
+      <g:ref name="NullNodeTest"/>
+      <g:ref name="NumberNodeTest"/>
+      <g:ref name="BooleanNodeTest"/>
     </g:choice>
   </g:production>
 
   <g:production name="AnyKindTest">
     <g:string>node</g:string>
+    <g:string>(</g:string>
+    <g:string>)</g:string>
+  </g:production>
+
+  <g:production name="BinaryKindTest">
+    <g:string>binary</g:string>
+    <g:string>(</g:string>
+    <g:string>)</g:string>
+  </g:production>
+
+ <g:production name="ObjectNodeTest">
+    <g:string>object-node</g:string>
+    <g:string>(</g:string>
+    <g:string>)</g:string>
+  </g:production>
+ <g:production name="ArrayNodeTest">
+    <g:string>array-node</g:string>
+    <g:string>(</g:string>
+    <g:string>)</g:string>
+  </g:production>
+ <g:production name="NullNodeTest">
+    <g:string>null-node</g:string>
+    <g:string>(</g:string>
+    <g:string>)</g:string>
+  </g:production>
+ <g:production name="NumberNodeTest">
+    <g:string>number-node</g:string>
+    <g:string>(</g:string>
+    <g:string>)</g:string>
+  </g:production>
+ <g:production name="BooleanNodeTest">
+    <g:string>boolean-node</g:string>
     <g:string>(</g:string>
     <g:string>)</g:string>
   </g:production>
@@ -3092,11 +3194,14 @@ ErrorVal ::= "$" VarName
       <g:string process-value="yes">ancestor-or-self</g:string>
       <g:string process-value="yes">and</g:string>
       <g:string process-value="yes" if="fulltext">any</g:string>
+      <g:string process-value="yes" if="xquery30">array-node</g:string>
       <g:string process-value="yes" if="update xcore xpath20 xpath30 xquery10 xquery30 xslt2-patterns">as</g:string>
       <g:string process-value="yes" if="fulltext xcore xquery10 xquery30">at</g:string>
       <g:string process-value="yes" if="xpath1">attribute</g:string>
       <g:string process-value="yes" if="xcore xquery10 xquery30">base-uri</g:string>
+      <g:string process-value="yes" if="xquery30">binary</g:string>
       <g:string process-value="yes" if="update">before</g:string>
+      <g:string process-value="yes" if="xquery30">boolean-node</g:string>
       <g:string process-value="yes" if="scripting">block</g:string>
       <g:string process-value="yes" if="xquery10 xquery30">boundary-space</g:string>
       <g:string process-value="yes" if="xcore xquery10 xquery30">by</g:string>
@@ -3184,6 +3289,9 @@ ErrorVal ::= "$" VarName
       <g:string process-value="yes" if="xcore xquery10 xquery30">no-preserve</g:string>
       <g:string process-value="yes" if="update">nodes</g:string>
       <g:string process-value="yes" if="fulltext">not</g:string>
+      <g:string process-value="yes" if="xquery30">null-node</g:string>
+      <g:string process-value="yes" if="xquery30">number-node</g:string>
+      <g:string process-value="yes" if="xquery30">object-node</g:string>
       <g:string process-value="yes" if="fulltext">occurs</g:string>
       <g:string process-value="yes" if="update xpath20 xpath30 xquery10 xquery30 xslt2-patterns">of</g:string>
       <g:string process-value="yes" if="xquery30">only</g:string>
@@ -3203,6 +3311,8 @@ ErrorVal ::= "$" VarName
       <g:string process-value="yes" not-if="xcore">preceding-sibling</g:string>
       <g:string process-value="yes" if="xcore xquery10 xquery30">preserve</g:string>
       <g:string process-value="yes" if="xquery30">previous</g:string>
+      <g:string process-value="yes" if="xquery30">private</g:string>
+      <g:string process-value="yes" if="xquery30">property</g:string>
       <g:string process-value="yes" if="fulltext">relationship</g:string>
       <g:string process-value="yes" if="update">rename</g:string>
       <g:string process-value="yes" if="update">replace</g:string>
@@ -3760,6 +3870,7 @@ ErrorVal ::= "$" VarName
       <g:string>amp</g:string>
       <g:string>quot</g:string>
       <g:string>apos</g:string>
+      <g:string>nbsp</g:string>
     </g:choice>
     <g:string>;</g:string>
   </g:token>
