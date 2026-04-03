@@ -15,3 +15,5 @@ test/marklogic-ext/
 src/org/w3c/xq30/
 gradle/
 src/build.xml
+vscode-extension/node_modules/
+vscode-extension/.npm-cache/

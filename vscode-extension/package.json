@@ -1,0 +1,65 @@
+{
+  "name": "xquery-xslt-formatter",
+  "displayName": "XQuery/XSLT Formatter",
+  "description": "Format XQuery and XSLT files using the xquery-support language server",
+  "version": "0.1.0",
+  "publisher": "xquery-support",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Formatters",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:xquery",
+    "onLanguage:xsl",
+    "onLanguage:xml"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "xquery",
+        "aliases": [
+          "XQuery",
+          "xquery"
+        ],
+        "extensions": [
+          ".xq",
+          ".xquery",
+          ".xqm",
+          ".xql"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configuration": {
+      "title": "XQuery/XSLT Formatter",
+      "properties": {
+        "xqueryFormatter.javaPath": {
+          "type": "string",
+          "default": "java",
+          "description": "Path to the Java executable"
+        },
+        "xqueryFormatter.serverJar": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the xquery-support JAR file. If empty, uses the bundled JAR."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.3.0"
+  }
+}
