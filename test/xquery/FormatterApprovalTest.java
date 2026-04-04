@@ -3,9 +3,8 @@ package xquery;
 import org.junit.Test;
 import org.w3c.xq30.XParseTree;
 import org.w3c.xq30.SimpleNode;
-import org.w3c.xq30.format.AstXQueryFormatter;
+import org.w3c.xq30.format.XQueryFormatter;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -19,6 +18,11 @@ public class FormatterApprovalTest {
     @Test
     public void testModuleWithFunctions() throws Exception {
         assertApproved("module_with_functions");
+    }
+
+    @Test
+    public void testLibraryModule() throws Exception {
+        assertApproved("library_module");
     }
 
     @Test
@@ -60,9 +64,10 @@ public class FormatterApprovalTest {
                 .sorted()
                 .toList()) {
             String name = approved.getFileName().toString().replace(".approved", "");
-            if (skip.contains(name)) continue;
+            if (skip.contains(name))
+                continue;
             String approvedContent = Files.readString(approved);
-            String reformatted = AstXQueryFormatter.format(approvedContent);
+            String reformatted = XQueryFormatter.format(approvedContent);
             if (!approvedContent.equals(reformatted)) {
                 failures.append("  ").append(name).append("\n");
             }
@@ -80,7 +85,7 @@ public class FormatterApprovalTest {
         assertTrue("Fixture file missing: " + input, Files.exists(input));
 
         String source = Files.readString(input);
-        String formatted = AstXQueryFormatter.format(source);
+        String formatted = XQueryFormatter.format(source);
 
         // Verify AST equivalence using structural comparison
         try {

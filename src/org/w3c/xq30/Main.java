@@ -1,6 +1,6 @@
 package org.w3c.xq30;
 
-import org.w3c.xq30.format.AstXQueryFormatter;
+import org.w3c.xq30.format.XQueryFormatter;
 import org.w3c.xq30.format.XsltFormatter;
 import org.w3c.xq30.lsp.ServerLauncher;
 
@@ -44,10 +44,23 @@ public class Main {
 
             case "--format":
                 if (args.length < 2) {
-                    System.err.println("Usage: --format <file>");
+                    System.err.println("Usage: --format [--verify] <file>");
                     System.exit(1);
                 }
-                formatFile(args[1]);
+                boolean verify = false;
+                String formatFilePath = null;
+                for (int i = 1; i < args.length; i++) {
+                    if (args[i].equals("--verify")) {
+                        verify = true;
+                    } else {
+                        formatFilePath = args[i];
+                    }
+                }
+                if (formatFilePath == null) {
+                    System.err.println("Usage: --format [--verify] <file>");
+                    System.exit(1);
+                }
+                formatFile(formatFilePath, verify);
                 return;
 
             case "--help":
@@ -170,7 +183,7 @@ public class Main {
                 || name.endsWith(".xql");
     }
 
-    private static void formatFile(String filePath) throws Exception {
+    private static void formatFile(String filePath, boolean verify) throws Exception {
         Path path = Path.of(filePath);
         String content = Files.readString(path);
         String fileName = path.getFileName().toString().toLowerCase();
@@ -178,7 +191,17 @@ public class Main {
         String formatted;
         if (fileName.endsWith(".xq") || fileName.endsWith(".xquery") || fileName.endsWith(".xqm")
                 || fileName.endsWith(".xqy") || fileName.endsWith(".xql")) {
-            formatted = AstXQueryFormatter.format(content);
+            formatted = XQueryFormatter.format(content);
+            if (verify) {
+                try {
+                    SimpleNode expectedAst = (SimpleNode) new XParseTree().parseModule(filePath, content);
+                    SimpleNode actualAst = (SimpleNode) new XParseTree().parseModule(filePath, formatted);
+                    assertAstEquals(expectedAst, actualAst);
+                } catch (Throwable t) {
+                    System.err.println("AST verification failed: " + t.getMessage());
+                    System.exit(2);
+                }
+            }
         } else if (fileName.endsWith(".xsl") || fileName.endsWith(".xslt") || fileName.endsWith(".xml")) {
             formatted = XsltFormatter.format(content);
         } else {
@@ -190,12 +213,29 @@ public class Main {
         System.out.print(formatted);
     }
 
+    private static void assertAstEquals(SimpleNode expected, SimpleNode actual) {
+        if (expected.getId() != actual.getId()) {
+            throw new RuntimeException("AST node type mismatch: expected " + expected.getId() + " but was " + actual.getId());
+        }
+        String ext = expected.getValue() == null ? "" : expected.getValue().trim();
+        String act = actual.getValue() == null ? "" : actual.getValue().trim();
+        if (!ext.equals(act)) {
+            throw new RuntimeException("AST node value mismatch for " + expected.toString() + ": expected '" + ext + "' but was '" + act + "'");
+        }
+        if (expected.jjtGetNumChildren() != actual.jjtGetNumChildren()) {
+            throw new RuntimeException("AST children count mismatch for " + expected.toString() + ": expected " + expected.jjtGetNumChildren() + " but was " + actual.jjtGetNumChildren());
+        }
+        for (int i = 0; i < expected.jjtGetNumChildren(); i++) {
+            assertAstEquals((SimpleNode) expected.jjtGetChild(i), (SimpleNode) actual.jjtGetChild(i));
+        }
+    }
+
     private static void printHelp() {
         System.out.println("xquery-support — XQuery/XSLT tools");
         System.out.println();
         System.out.println("Usage:");
         System.out.println("  [options] <path...>  Parse XQuery files/directories");
-        System.out.println("  --format <file>      Format a file and print to stdout");
+        System.out.println("  --format [--verify] <file>  Format a file and print to stdout");
         System.out.println("  --lsp                Start LSP language server");
         System.out.println("  --help               Show this help");
         System.out.println();

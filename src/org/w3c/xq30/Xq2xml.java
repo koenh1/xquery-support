@@ -22,7 +22,6 @@ package org.w3c.xq30;
 import java.io.*;
 import java.util.Map;
 
-
 import static org.w3c.xq30.XParserTreeConstants.*;
 
 /**
@@ -54,38 +53,40 @@ public class Xq2xml {
 	 * @param tree      input tree root.
 	 */
 	public static void convert(String prefix, PrintWriter outWriter, SimpleNode tree) {
-		if (tree.children!=null&&tree.children.length==1&&tree.m_value ==null) {
-			convert(prefix,outWriter,(SimpleNode)tree.children[0]);
+		if (tree.children != null && tree.children.length == 1 && tree.m_value == null) {
+			convert(prefix, outWriter, (SimpleNode) tree.children[0]);
 			return;
 		}
 		outWriter.println();
-		if (tree.id == JJTQUOTATTRVALUECONTENT || tree.id==JJTDIRATTRIBUTEVALUE) {
+		if (tree.id == JJTQUOTATTRVALUECONTENT || tree.id == JJTDIRATTRIBUTEVALUE) {
 			StringBuilder b = new StringBuilder();
 			text(tree, b);
 			if (!b.toString().isBlank()) {
-				outWriter.print(prefix + "<" + elementName(tree)+">");
+				outWriter.print(prefix + "<" + elementName(tree) + ">");
 				printEscaped(outWriter, b.toString());
 				outWriter.print("</" + elementName(tree) + ">");
-			} 
+			}
 			return;
 		}
 		if (tree.id == JJTDIRELEMCONSTRUCTOR) {
-			outWriter.print(prefix + "<" + elementName(tree)+">");
-			for (int i=0;i<tree.children.length;i++) {
+			outWriter.print(prefix + "<" + elementName(tree) + ">");
+			for (int i = 0; i < tree.children.length; i++) {
 				StringBuilder b = new StringBuilder();
-				while (i<tree.children.length&&((SimpleNode)tree.children[i]).id==JJTDIRELEMCONTENT&&((SimpleNode)tree.children[i]).children.length==1&&(((SimpleNode)((SimpleNode)tree.children[i]).children[0])).id==JJTELEMENTCONTENTCHAR) {
-					text((SimpleNode)tree.children[i],b);
+				while (i < tree.children.length && ((SimpleNode) tree.children[i]).id == JJTDIRELEMCONTENT
+						&& ((SimpleNode) tree.children[i]).children.length == 1
+						&& (((SimpleNode) ((SimpleNode) tree.children[i]).children[0])).id == JJTELEMENTCONTENTCHAR) {
+					text((SimpleNode) tree.children[i], b);
 					i++;
 				}
-				if (b.length()>0) {
+				if (b.length() > 0) {
 					printEscaped(outWriter, b.toString());
 					b.setLength(0);
 				}
-				if (i<tree.children.length) {
-					convert(prefix + " ", outWriter, ((SimpleNode)tree.children[i]));
+				if (i < tree.children.length) {
+					convert(prefix + " ", outWriter, ((SimpleNode) tree.children[i]));
 				}
 			}
-			outWriter.print(prefix + "</" + elementName(tree)+">");
+			outWriter.print(prefix + "</" + elementName(tree) + ">");
 			return;
 		}
 		if (tree.jjtGetNumChildren() == 0 && tree.m_value == null) {
@@ -96,13 +97,14 @@ public class Xq2xml {
 		Object o = tree.getUserValue();
 		if (o != null) {
 			if (o instanceof Map) {
-				Map<String, Object> m = (Map) o;
+				@SuppressWarnings("unchecked")
+				Map<String, Object> m = (Map<String, Object>) o;
 				for (String key : m.keySet()) {
 					Object v = m.get(key);
 					if (v instanceof Integer || v instanceof String)
 						outWriter.print(" " + key + "=\"" + v + "\"");
 					if (v instanceof File)
-						outWriter.print(" " + key + "=\"" + ((File)v).getName() + "\"");
+						outWriter.print(" " + key + "=\"" + ((File) v).getName() + "\"");
 				}
 			}
 		}
@@ -133,36 +135,36 @@ public class Xq2xml {
 				outWriter.write(tree.m_value);
 		} else
 			switch (tree.id) {
-			case JJTANNOTATEDDECL:
-				break;
-			case JJTFUNCTIONDECL:
-				break;
-			case JJTPARAMLIST:
-				break;
-			case JJTPARAM:
-				break;
-			case JJTTYPEDECLARATION:
-				break;
-			case JJTSEQUENCETYPE:
-				break;
-			case JJTITEMTYPE:
-				break;
-			case JJTATOMICORUNIONTYPE:
-				break;
-			case JJTFUNCTIONBODY:
-				break;
-			case JJTENCLOSEDEXPR:
-				break;
-			case JJTEXPR:
-				break;
-			case JJTPATHEXPR:
-				break;
-			case JJTPOSTFIXEXPR:
-				break;
-			case JJTVARNAME:
-				break;
-			default:
-				throw new IllegalArgumentException(tree.toString());
+				case JJTANNOTATEDDECL:
+					break;
+				case JJTFUNCTIONDECL:
+					break;
+				case JJTPARAMLIST:
+					break;
+				case JJTPARAM:
+					break;
+				case JJTTYPEDECLARATION:
+					break;
+				case JJTSEQUENCETYPE:
+					break;
+				case JJTITEMTYPE:
+					break;
+				case JJTATOMICORUNIONTYPE:
+					break;
+				case JJTFUNCTIONBODY:
+					break;
+				case JJTENCLOSEDEXPR:
+					break;
+				case JJTEXPR:
+					break;
+				case JJTPATHEXPR:
+					break;
+				case JJTPOSTFIXEXPR:
+					break;
+				case JJTVARNAME:
+					break;
+				default:
+					throw new IllegalArgumentException(tree.toString());
 			}
 		if (tree.children != null) {
 			for (int i = 0; i < tree.children.length; ++i) {
@@ -336,15 +338,6 @@ public class Xq2xml {
 		PrintWriter ps = new PrintWriter(w);
 		printErrorString(ps, msg);
 		ps.flush();
-	}
-
-	private static String getErrorString(String msg) {
-		ByteArrayOutputStream baos = new ByteArrayOutputStream(62 * 1024);
-		PrintWriter ps = new PrintWriter(baos);
-		printErrorString(ps, msg);
-		ps.flush();
-		String s = new String(baos.toByteArray());
-		return s;
 	}
 
 }

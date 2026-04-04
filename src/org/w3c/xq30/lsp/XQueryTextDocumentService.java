@@ -2,7 +2,7 @@ package org.w3c.xq30.lsp;
 
 import org.eclipse.lsp4j.*;
 import org.eclipse.lsp4j.services.TextDocumentService;
-import org.w3c.xq30.format.AstXQueryFormatter;
+import org.w3c.xq30.format.XQueryFormatter;
 import org.w3c.xq30.format.XsltFormatter;
 
 import java.util.*;
@@ -63,7 +63,7 @@ public class XQueryTextDocumentService implements TextDocumentService {
 
             String formatted;
             if (isXQuery(uri)) {
-                formatted = AstXQueryFormatter.format(content, tabSize, insertSpaces);
+                formatted = XQueryFormatter.format(content, tabSize, insertSpaces);
             } else if (isXslt(uri)) {
                 formatted = XsltFormatter.format(content, tabSize);
             } else {
