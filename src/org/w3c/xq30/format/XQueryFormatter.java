@@ -121,9 +121,27 @@ public class XQueryFormatter extends XParserDefaultVisitor {
         switch (node.getId()) {
             case XParserTreeConstants.JJTSTART:
             case XParserTreeConstants.JJTMODULE:
-            case XParserTreeConstants.JJTMAINMODULE:
-            case XParserTreeConstants.JJTLIBRARYMODULE:
             case XParserTreeConstants.JJTPROLOG:
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTLIBRARYMODULE:
+                // ModuleDecl (already emits blank line after itself) + Prolog
+                node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTMAINMODULE:
+                // Prolog + QueryBody — emit a blank line between them
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i > 0 && output.length() > 0) {
+                        nl();
+                        output.append("\n");
+                        lineOffset = 0;
+                    }
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                return data;
+
             case XParserTreeConstants.JJTQUERYBODY:
                 node.childrenAccept(this, data);
                 return data;
@@ -610,7 +628,12 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 break;
 
             case XParserTreeConstants.JJTANNOTATEDDECL:
-                nl();
+                // Blank line before each declare (function/variable), but not at the very start of output
+                if (output.length() > 0) {
+                    nl();
+                    output.append("\n");
+                    lineOffset = 0;
+                }
                 append("declare ");
                 for (int i=0; i<node.jjtGetNumChildren(); i++) {
                     node.getChild(i).jjtAccept(this, data);
@@ -830,6 +853,8 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 node.getChild(1).jjtAccept(this, data);
                 append(";");
                 nl();
+                output.append("\n");
+                lineOffset = 0;
                 return data;
 
             case XParserTreeConstants.JJTSIMPLEMAPEXPR:
