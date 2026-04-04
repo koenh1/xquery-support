@@ -82,9 +82,18 @@ public class XQueryFormatter extends XParserDefaultVisitor {
     }
 
     private void append(String str) {
-        if (lineOffset == 0 && output.length() > 0) {
-            output.append(indentStr.repeat(depth));
-            lineOffset += indentStr.length() * depth;
+        if (lineOffset == 0) {
+            // Flush any pending comments before writing new content on a fresh line.
+            // This handles leaf-node values (e.g. literals) that bypass nl().
+            // Also fires at the very start of the output (output.length()==0) so that
+            // comments before the first expression are emitted first.
+            if (currentSourceLine > 0) {
+                emitPendingComments(currentSourceLine);
+            }
+            if (output.length() > 0) {
+                output.append(indentStr.repeat(depth));
+                lineOffset += indentStr.length() * depth;
+            }
         }
         output.append(str);
         // Simple lineOffset tracking
@@ -200,7 +209,33 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
     private String reindent(String s) {
         String prefix = indentStr.repeat(depth);
-        return s.replace("\n", "\n" + prefix);
+        // Scan character by character so we can skip newlines that fall inside
+        // XQuery string literals (both single- and double-quoted).  Blindly
+        // replacing every '\n' would corrupt the content of multiline strings.
+        StringBuilder sb = new StringBuilder();
+        char inQuote = 0; // 0 = outside, '\'' = inside single, '"' = inside double
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inQuote == 0) {
+                if (c == '\'' || c == '"') {
+                    inQuote = c;
+                } else if (c == '\n') {
+                    sb.append('\n');
+                    sb.append(prefix);
+                    continue;
+                }
+            } else if (c == inQuote) {
+                // Check for doubled-quote escape ('' or "")
+                if (i + 1 < s.length() && s.charAt(i + 1) == inQuote) {
+                    sb.append(c); // first of the pair
+                    i++;          // the second will be appended below
+                } else {
+                    inQuote = 0;
+                }
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     private String extractSource(SimpleNode node) {
@@ -257,21 +292,44 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 node.childrenAccept(this, data);
                 return data;
 
-            case XParserTreeConstants.JJTMAINMODULE:
-                // Prolog + QueryBody — emit a blank line between them
+            case XParserTreeConstants.JJTMAINMODULE: {
+                // Children are: Prolog QueryBody (Separator (Prolog QueryBody)?)*
+                // Separators here are the inter-statement ';' between query blocks.
+                // The ';' at the end of prolog declarations is emitted by each declaration
+                // handler (e.g. NamespaceDecl emits "declare namespace foo = ...;"),
+                // so JJTSEPARATOR inside Prolog is intentionally ignored (see below).
+                //
+                // We track the output length at entry so that a VersionDecl written
+                // by a sibling Module child doesn't trigger a spurious blank line before
+                // the first MainModule child.
+                int startLen = output.length();
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    if (i > 0 && output.length() > 0) {
-                        nl();
-                        output.append("\n");
-                        lineOffset = 0;
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTSEPARATOR) {
+                        // Inter-statement ';' — emit on the same line as the preceding body expr
+                        append(";");
+                    } else {
+                        // Add a blank line if we've already written content within this
+                        // MainModule (avoids blank line before the very first child when output
+                        // already has content from a preceding VersionDecl sibling node).
+                        if (output.length() > startLen) {
+                            nl();
+                            output.append("\n");
+                            lineOffset = 0;
+                        }
+                        child.jjtAccept(this, data);
                     }
-                    node.getChild(i).jjtAccept(this, data);
                 }
                 return data;
+            }
 
-            case XParserTreeConstants.JJTQUERYBODY:
-                node.childrenAccept(this, data);
+
+            case XParserTreeConstants.JJTSEPARATOR:
+                // JJTSEPARATOR appears as a child of Prolog declarations (the ';' terminating
+                // each declaration is already emitted by the declaration handler itself).
+                // Silently skip — do NOT emit a second ';'.
                 return data;
+
 
             case XParserTreeConstants.JJTSTRINGLITERAL:
             case XParserTreeConstants.JJTINTEGERLITERAL:
@@ -426,6 +484,46 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 node.childrenAccept(this, data);
                 return data;
 
+            case XParserTreeConstants.JJTABBREVREVERSESTEP:
+                // ".." – parent axis abbreviation; no children
+                append("..");
+                return data;
+
+            case XParserTreeConstants.JJTAXISSTEP: {
+                // AxisStep = (ReverseAxis NodeTest | AbbrevReverseStep)
+                //          | (ForwardAxis NodeTest | AbbrevForwardStep)
+                // ForwardAxis/ReverseAxis are explicit AST nodes; the abbreviated forms
+                // (AbbrevForwardStep, AbbrevReverseStep) are also AST nodes.
+                SimpleNode first = node.getChild(0);
+                if (first.getId() == XParserTreeConstants.JJTFORWARDAXIS
+                        || first.getId() == XParserTreeConstants.JJTREVERSEAXIS) {
+                    // Explicit axis: emit "axis-name::" then the NodeTest
+                    first.jjtAccept(this, data); // emits the axis name
+                    append("::");
+                    node.getChild(1).jjtAccept(this, data); // NodeTest
+                } else {
+                    // Abbreviated step (@ or ..) – delegate entirely
+                    node.childrenAccept(this, data);
+                }
+                return data;
+            }
+
+            case XParserTreeConstants.JJTFORWARDAXIS:
+            case XParserTreeConstants.JJTREVERSEAXIS:
+                // Just emit the axis name value (e.g. "descendant-or-self", "parent")
+                append(node.getValue());
+                return data;
+
+            case XParserTreeConstants.JJTNODETEST:
+            case XParserTreeConstants.JJTNAMETEST:
+                if (node.getValue() != null) {
+                    append(node.getValue()); // e.g. "*", "prefix:*"
+                } else {
+                    node.childrenAccept(this, data);
+                }
+                return data;
+
+
             case XParserTreeConstants.JJTPREDICATE:
                 append("[");
                 node.childrenAccept(this, data);
@@ -549,6 +647,123 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
+            case XParserTreeConstants.JJTCOMPTEXTCONSTRUCTOR:
+                append("text ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTCOMPCOMMENTCONSTRUCTOR:
+                append("comment ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTCOMPELEMCONSTRUCTOR:
+                // element (EQName | '{' Expr '}') '{' ContentExpr? '}'
+                append("element ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                        // Space between name part and content brace
+                        if (i < node.jjtGetNumChildren() - 1) append(" ");
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTCOMPATTRCONSTRUCTOR:
+                // attribute (EQName | '{' Expr '}') '{' Expr? '}'
+                append("attribute ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                        if (i < node.jjtGetNumChildren() - 1) append(" ");
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTCOMPNAMESPACECONSTRUCTOR:
+                // namespace (NCName | '{' Expr '}') '{' Expr? '}'
+                append("namespace ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                        if (i < node.jjtGetNumChildren() - 1) append(" ");
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTCOMPPICONSTRUCTOR:
+                // processing-instruction (NCName | '{' Expr '}') '{' Expr? '}'
+                append("processing-instruction ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                        append("{");
+                        indent();
+                        nl();
+                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                        outdent();
+                        nl();
+                        append("}");
+                    } else {
+                        child.jjtAccept(this, data);
+                        if (i < node.jjtGetNumChildren() - 1) append(" ");
+                    }
+                }
+                return data;
+
             case XParserTreeConstants.JJTVARNAME:
                 append("$");
                 node.childrenAccept(this, data);
@@ -664,6 +879,71 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
             case XParserTreeConstants.JJTSWITCHCASEOPERAND:
                 node.childrenAccept(this, data);
+                return data;
+
+            case XParserTreeConstants.JJTTYPESWITCHEXPR:
+                // typeswitch ( Expr ) (CaseClause)+ "default" ["$" VarName] "return" ExprSingle
+                // Children: Expr, CaseClause*, [VarName,] ExprSingle (default)
+                append("typeswitch (");
+                node.getChild(0).jjtAccept(this, data); // operand Expr
+                append(")");
+                indent();
+                for (int i = 1; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTCASECLAUSE) {
+                        nl();
+                        child.jjtAccept(this, data);
+                    } else {
+                        // Default clause: last child is the default ExprSingle.
+                        // If there's a VarName before it, the child before the last is VarName.
+                        // Walk to find the last child (ExprSingle) and the optional VarName.
+                        // Simpler: the last non-CaseClause children are [VarName,] ExprSingle.
+                        nl();
+                        append("default");
+                        if (child.getId() == XParserTreeConstants.JJTVARNAME) {
+                            append(" $");
+                            child.childrenAccept(this, data);
+                            i++;
+                            child = node.getChild(i);
+                        }
+                        append(" return");
+                        indent();
+                        nl();
+                        child.jjtAccept(this, data);
+                        outdent();
+                        break;
+                    }
+                }
+                outdent();
+                return data;
+
+            case XParserTreeConstants.JJTCASECLAUSE:
+                // "case" ["$" VarName "as"] SequenceTypeUnion "return" ExprSingle
+                append("case ");
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    SimpleNode child = node.getChild(i);
+                    if (child.getId() == XParserTreeConstants.JJTVARNAME) {
+                        child.jjtAccept(this, data); // emits "$name"
+                        append(" as ");
+                    } else if (child.getId() == XParserTreeConstants.JJTSEQUENCETYPEUNION) {
+                        child.jjtAccept(this, data);
+                        append(" return");
+                        indent();
+                        nl();
+                    } else {
+                        // ExprSingle (the return value)
+                        child.jjtAccept(this, data);
+                        outdent();
+                    }
+                }
+                return data;
+
+            case XParserTreeConstants.JJTSEQUENCETYPEUNION:
+                // SequenceType ("|" SequenceType)*
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i > 0) append(" | ");
+                    node.getChild(i).jjtAccept(this, data);
+                }
                 return data;
 
             case XParserTreeConstants.JJTWHERECLAUSE:
@@ -980,6 +1260,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                         nl();
                     } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
                         outdent();
+                        emitPendingComments(firstChildLine(child));
                         nl();
                         append("}");
                     } else {
@@ -1016,6 +1297,18 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 node.getChild(0).jjtAccept(this, data);
                 append(" = ");
                 node.getChild(1).jjtAccept(this, data);
+                append(";");
+                nl();
+                return data;
+
+            case XParserTreeConstants.JJTDEFAULTNAMESPACEDECL:
+                // declare default (element|function) namespace "uri";
+                // node.getValue() is "element" or "function"
+                emitPendingComments(firstChildLine(node));
+                append("declare default ");
+                append(node.getValue()); // "element" or "function"
+                append(" namespace ");
+                node.getChild(0).jjtAccept(this, data); // URILiteral
                 append(";");
                 nl();
                 return data;

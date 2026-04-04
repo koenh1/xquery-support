@@ -200,9 +200,9 @@ public class Main {
                 try {
                     SimpleNode expectedAst = (SimpleNode) new XParseTree().parseModule(filePath, content);
                     SimpleNode actualAst = (SimpleNode) new XParseTree().parseModule(filePath, formatted);
-                    assertAstEquals(expectedAst, actualAst);
+                    assertAstEquals(expectedAst, actualAst, filePath);
                 } catch (Throwable t) {
-                    System.err.println("AST verification failed: " + t.getMessage());
+                    System.err.println("AST verification failed for file " + filePath + ": " + t.getMessage());
                     System.exit(2);
                 }
             }
@@ -217,8 +217,8 @@ public class Main {
         System.out.print(formatted);
     }
 
-    private static void assertAstEquals(SimpleNode expected, SimpleNode actual) {
-        assertAstEquals(expected, actual, false);
+    private static void assertAstEquals(SimpleNode expected, SimpleNode actual, String file) {
+        assertAstEquals(expected, actual, false, file);
     }
 
     /**
@@ -228,33 +228,36 @@ public class Main {
      * interior whitespace and therefore the ElementContentChar child counts.
      * We verify only that the DirElemConstructor node itself matches.
      */
-    private static void assertAstEquals(SimpleNode expected, SimpleNode actual, boolean insideDirElem) {
+    private static void assertAstEquals(SimpleNode expected, SimpleNode actual, boolean insideDirElem, String file) {
         if (expected.getId() != actual.getId()) {
             throw new RuntimeException(
-                    "AST node type mismatch: expected " + expected.getId() + " but was " + actual.getId());
+                    "AST node type mismatch: expected " + expected.getId() + " but was " + actual.getId() + " in file "
+                            + file);
         }
 
         // DirElemConstructor subtrees are skipped entirely: the formatter rewrites
         // element content via extractSource().trim(), which changes whitespace and
-        // therefore ElementContentChar child counts.  Matching node type (above) is enough.
-        if (insideDirElem || expected.getId() == XParserTreeConstants.JJTDIRELEMCONSTRUCTOR) return;
+        // therefore ElementContentChar child counts. Matching node type (above) is
+        // enough.
+        if (insideDirElem || expected.getId() == XParserTreeConstants.JJTDIRELEMCONSTRUCTOR)
+            return;
 
         String ext = expected.getValue() == null ? "" : expected.getValue().trim();
         String act = actual.getValue() == null ? "" : actual.getValue().trim();
         if (!ext.equals(act)) {
             throw new RuntimeException("AST node value mismatch for " + expected.toString()
-                    + ": expected '" + ext + "' but was '" + act + "'");
+                    + ": expected '" + ext + "' but was '" + act + "' for file " + file);
         }
 
         if (expected.jjtGetNumChildren() != actual.jjtGetNumChildren()) {
             throw new RuntimeException("AST children count mismatch for " + expected.toString()
                     + ": expected " + expected.jjtGetNumChildren() + " but was " + actual.jjtGetNumChildren()
                     + " for line" + actual.beginLine + "-" + actual.endLine
-                    + " and " + expected.beginLine + "-" + expected.endLine);
+                    + " and " + expected.beginLine + "-" + expected.endLine + " for file " + file);
         }
 
         for (int i = 0; i < expected.jjtGetNumChildren(); i++) {
-            assertAstEquals((SimpleNode) expected.jjtGetChild(i), (SimpleNode) actual.jjtGetChild(i), false);
+            assertAstEquals((SimpleNode) expected.jjtGetChild(i), (SimpleNode) actual.jjtGetChild(i), false, file);
         }
     }
 

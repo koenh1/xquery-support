@@ -16,16 +16,16 @@ public class FormatterTest {
     private String formatAndAssertAst(String input) {
         return formatAndAssertAst(input, 2, false);
     }
-    
+
     private String formatAndAssertAst(String input, int tabSize, boolean insertSpaces) {
         String formatted = XQueryFormatter.format(input, tabSize, insertSpaces);
+        System.out.println(formatted);
         try {
             SimpleNode expectedAst = (SimpleNode) new XParseTree().parseModule("test", input);
             SimpleNode actualAst = (SimpleNode) new XParseTree().parseModule("test", formatted);
             assertAstEquals(expectedAst, actualAst);
         } catch (Throwable t) {
-            // If the original input is not a complete valid query, parsing will fail.
-            // We just skip AST comparison for invalid snippet tests.
+            fail("failed on " + input + " : " + t.getMessage());
         }
         return formatted;
     }
@@ -60,6 +60,22 @@ public class FormatterTest {
     }
 
     @Test
+    public void testAxis() {
+        String result1 = formatAndAssertAst("$node/descendant-or-self::x");
+        assertNotNull(result1);
+        String result = formatAndAssertAst("for $ns in $node/namespace::* return $ns");
+        assertNotNull(result);
+    }
+
+    @Test
+    public void testConstructors() {
+        String result = formatAndAssertAst("document { text {$text || $x} } ");
+        assertNotNull(result);
+        String result1 = formatAndAssertAst("document { element x { attribute v {1},text {$text || $x} } } ");
+        assertNotNull(result1);
+    }
+
+    @Test
     public void testFormatInvalidXQueryDoesNotCrash() {
         String input = "this is not valid xquery {{{}}}}}}";
         String result = XQueryFormatter.format(input);
@@ -75,7 +91,7 @@ public class FormatterTest {
     public void testFormatVersionDecl() {
         String result = formatAndAssertAst("xquery version \"3.0\"; 1+2");
         assertTrue("Should start with 'xquery version'",
-                   result.startsWith("xquery version \"3.0\";"));
+                result.startsWith("xquery version \"3.0\";"));
     }
 
     // -----------------------------------------------------------------------
@@ -117,10 +133,10 @@ public class FormatterTest {
 
     @Test
     public void testFormatFunctionDecl() {
-        String input = "declare function local:foo($x as xs:integer) as xs:string { string($x) };";
+        String input = "declare function local:foo($x as xs:integer) as xs:string { string($x) }; 0";
         String result = formatAndAssertAst(input);
         assertTrue("Should contain 'declare function'",
-                   result.contains("declare function"));
+                result.contains("declare function"));
         assertTrue("Should contain opening brace", result.contains("{"));
         assertTrue("Should contain closing brace", result.contains("}"));
     }
@@ -155,7 +171,7 @@ public class FormatterTest {
         String input = "declare namespace foo = \"http://example.com\"; 1";
         String result = formatAndAssertAst(input);
         assertTrue("Should contain namespace declaration",
-                   result.contains("declare namespace foo"));
+                result.contains("declare namespace foo"));
     }
 
     @Test
@@ -182,7 +198,7 @@ public class FormatterTest {
             }
         }
         assertTrue("Opening brace should be on same line as function declaration",
-                   foundBraceOnDeclLine);
+                foundBraceOnDeclLine);
     }
 
     @Test
@@ -272,7 +288,7 @@ public class FormatterTest {
         String input = "declare namespace foo = \"urn:foo\"; declare namespace bar = \"urn:bar\"; 1";
         String result = formatAndAssertAst(input);
         assertTrue("Semicolons should be preserved",
-                   result.contains(";"));
+                result.contains(";"));
     }
 
     // -----------------------------------------------------------------------
@@ -282,37 +298,37 @@ public class FormatterTest {
     @Test
     public void testFormatXsltBasic() {
         String input = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
-                      + "<xsl:template match=\"/\"><root/></xsl:template>"
-                      + "</xsl:stylesheet>";
+                + "<xsl:template match=\"/\"><root/></xsl:template>"
+                + "</xsl:stylesheet>";
         String result = XsltFormatter.format(input);
         assertTrue("Should contain stylesheet", result.contains("xsl:stylesheet"));
         assertTrue("Should contain template", result.contains("xsl:template"));
         // Should be indented
         assertTrue("Template should be indented",
-                   result.contains("  <xsl:template"));
+                result.contains("  <xsl:template"));
     }
 
     @Test
     public void testFormatXsltPreservesXslText() {
         String input = "<?xml version=\"1.0\"?>"
-                      + "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
-                      + "<xsl:template match=\"/\">"
-                      + "<xsl:text>  preserve  spaces  </xsl:text>"
-                      + "</xsl:template>"
-                      + "</xsl:stylesheet>";
+                + "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
+                + "<xsl:template match=\"/\">"
+                + "<xsl:text>  preserve  spaces  </xsl:text>"
+                + "</xsl:template>"
+                + "</xsl:stylesheet>";
         String result = XsltFormatter.format(input);
         assertTrue("xsl:text content should be preserved exactly",
-                   result.contains("  preserve  spaces  "));
+                result.contains("  preserve  spaces  "));
     }
 
     @Test
     public void testFormatXsltSelfClosesEmpty() {
         String input = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
-                      + "<xsl:output method=\"xml\" indent=\"yes\"/>"
-                      + "</xsl:stylesheet>";
+                + "<xsl:output method=\"xml\" indent=\"yes\"/>"
+                + "</xsl:stylesheet>";
         String result = XsltFormatter.format(input);
         assertTrue("Empty elements should self-close",
-                   result.contains("/>"));
+                result.contains("/>"));
     }
 
     @Test
@@ -321,20 +337,20 @@ public class FormatterTest {
         String result = XsltFormatter.format(input);
         // Each level should be indented 2 more spaces
         assertTrue("Should contain 2-space indented 'a'",
-                   result.contains("  <a>"));
+                result.contains("  <a>"));
         assertTrue("Should contain 4-space indented 'b'",
-                   result.contains("    <b>"));
+                result.contains("    <b>"));
         assertTrue("Should contain 6-space indented 'c'",
-                   result.contains("      <c>"));
+                result.contains("      <c>"));
     }
 
     @Test
     public void testFormatXsltPreservesXmlDeclaration() {
         String input = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                      + "<root/>";
+                + "<root/>";
         String result = XsltFormatter.format(input);
         assertTrue("Should preserve XML declaration",
-                   result.startsWith("<?xml"));
+                result.startsWith("<?xml"));
     }
 
     @Test
@@ -347,8 +363,8 @@ public class FormatterTest {
     @Test
     public void testFormatXsltIdempotent() {
         String input = "<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"2.0\">"
-                      + "<xsl:template match=\"/\"><div><p>text</p></div></xsl:template>"
-                      + "</xsl:stylesheet>";
+                + "<xsl:template match=\"/\"><div><p>text</p></div></xsl:template>"
+                + "</xsl:stylesheet>";
         String first = XsltFormatter.format(input);
         String second = XsltFormatter.format(first);
         assertEquals("XSLT formatting should be idempotent", first, second);
@@ -381,8 +397,8 @@ public class FormatterTest {
         String result = XsltFormatter.format(input);
         // Attributes should be on separate lines
         long attrLines = result.lines()
-            .filter(l -> l.contains("=\""))
-            .count();
+                .filter(l -> l.contains("=\""))
+                .count();
         assertTrue("More than 3 attributes should be split across lines", attrLines > 1);
     }
 
@@ -406,6 +422,6 @@ public class FormatterTest {
         String input = "<root><child/></root>";
         String result = XsltFormatter.format(input, 4);
         assertTrue("Should use 4-space indent",
-                   result.contains("    <child"));
+                result.contains("    <child"));
     }
 }

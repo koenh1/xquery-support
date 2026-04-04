@@ -7,6 +7,7 @@ import module namespace admin = "http://marklogic.com/xdmp/admin" at "/MarkLogic
 declare namespace x = "http://namespace/x";
 
 declare option xdmp:mapping "false";
+declare default function namespace "http://www.w3.org/2005/xpath-functions";
 declare variable $utils:default-limit := 10000;
 
 declare private function utils:f($a as xs:int, $b as node()?, $c as element(x:element)*) as xs:int {
