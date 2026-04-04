@@ -12,7 +12,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
+
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +20,7 @@ import java.util.Map.Entry;
 import java.util.Properties;
 import java.util.Set;
 
-import javax.xml.namespace.NamespaceContext;
+
 
 public class XParseTree {
 
@@ -35,7 +35,10 @@ public class XParseTree {
 			ParseException {
 		parse(dir, dir);
 		reorderDependencies(rootNode);
-		resolve(rootNode);
+		List<XQueryError> errors = resolve(rootNode);
+		for (XQueryError e : errors) {
+			System.err.println(e);
+		}
 	}
 
 	public Node parseFunction(String path, String s) throws ParseException {
@@ -48,6 +51,24 @@ public class XParseTree {
 		XParser parser = new XParser(path, new StringReader(s));
 		SimpleNode module = parser.START();
 		return module;
+	}
+
+	/**
+	 * Parse a module from the given content string and add it to the internal
+	 * root node, making it available for {@link #resolve}. The {@code moduleName}
+	 * string is used as the logical module identifier (typically a path relative
+	 * to the module root).
+	 */
+	public SimpleNode parseModuleInto(String moduleName, String content) throws ParseException {
+		XParser parser = new XParser(moduleName, new StringReader(content));
+		SimpleNode module = parser.START();
+		rootNode.jjtAddChild(module, rootNode.jjtGetNumChildren());
+		return module;
+	}
+
+	/** Exposes the internal root node for {@link XQueryValidator}. */
+	public SimpleNode getRootNode() {
+		return rootNode;
 	}
 
 	private void parse(File f, File base) throws FileNotFoundException,
@@ -78,8 +99,56 @@ public class XParseTree {
 		}
 	}
 
-	private static Set<String> defaultFunctions = Set.of("doc", "document", "last", "concat", "exists", "count",
-			"fn:count", "fn:doc", "fn:document", "fn:last", "fn:concat", "fn:exists");
+	private static Set<String> defaultFunctions = Set.of(
+			// Commonly called without prefix — these are all fn: functions
+			"abs", "avg", "base-uri", "boolean", "ceiling", "codepoint-equal",
+			"codepoints-to-string", "collection", "compare", "concat", "contains",
+			"count", "current-date", "current-dateTime", "current-time",
+			"data", "dateTime", "day-from-date", "day-from-dateTime",
+			"days-from-duration", "deep-equal", "default-collation",
+			"distinct-values", "doc", "doc-available", "document", "document-uri",
+			"element-with-id", "empty", "encode-for-uri", "ends-with",
+			"error", "escape-html-uri", "exactly-one", "exists",
+			"false", "floor", "format-date", "format-dateTime", "format-number",
+			"format-time", "generate-id",
+			"hours-from-dateTime", "hours-from-duration", "hours-from-time",
+			"id", "idref", "implicit-timezone", "in-scope-prefixes",
+			"index-of", "insert-before", "iri-to-uri",
+			"lang", "last", "local-name", "local-name-from-QName", "lower-case",
+			"matches", "max", "min", "minutes-from-dateTime",
+			"minutes-from-duration", "minutes-from-time", "month-from-date",
+			"month-from-dateTime", "months-from-duration",
+			"name", "namespace-uri", "namespace-uri-for-prefix",
+			"namespace-uri-from-QName", "nilled", "node-name", "normalize-space",
+			"normalize-unicode", "not", "number",
+			"one-or-more", "position", "prefix-from-QName",
+			"QName", "remove", "replace", "resolve-QName", "resolve-uri",
+			"reverse", "root", "round", "round-half-to-even",
+			"seconds-from-dateTime", "seconds-from-duration", "seconds-from-time",
+			"starts-with", "static-base-uri", "string", "string-join",
+			"string-length", "string-to-codepoints", "subsequence", "substring",
+			"substring-after", "substring-before", "sum",
+			"timezone-from-date", "timezone-from-dateTime", "timezone-from-time",
+			"tokenize", "trace", "translate", "true",
+			"unordered", "upper-case", "year-from-date", "year-from-dateTime",
+			"years-from-duration", "zero-or-one",
+			// fn:-prefixed aliases for the most common ones
+			"fn:abs", "fn:avg", "fn:base-uri", "fn:boolean", "fn:ceiling",
+			"fn:collection", "fn:concat", "fn:contains", "fn:count",
+			"fn:data", "fn:doc", "fn:document", "fn:empty", "fn:ends-with",
+			"fn:error", "fn:exactly-one", "fn:exists", "fn:false", "fn:floor",
+			"fn:id", "fn:idref", "fn:index-of", "fn:insert-before",
+			"fn:last", "fn:local-name", "fn:lower-case",
+			"fn:matches", "fn:max", "fn:min", "fn:name", "fn:namespace-uri",
+			"fn:node-name", "fn:normalize-space", "fn:not", "fn:number",
+			"fn:one-or-more", "fn:position", "fn:QName", "fn:remove",
+			"fn:replace", "fn:resolve-uri", "fn:reverse", "fn:root",
+			"fn:round", "fn:starts-with", "fn:string", "fn:string-join",
+			"fn:string-length", "fn:subsequence", "fn:substring",
+			"fn:substring-after", "fn:substring-before", "fn:sum",
+			"fn:tokenize", "fn:trace", "fn:translate", "fn:true",
+			"fn:unordered", "fn:upper-case", "fn:zero-or-one"
+	);
 
 	private SimpleNode rootNode = new SimpleNode(-1);
 
@@ -519,257 +588,281 @@ public class XParseTree {
 					.getValue().toString(), e.getKey().toString()));
 	}
 
-	public void resolve(SimpleNode module) {
+	/**
+	 * Load additional namespace prefix→URI mappings from a properties file,
+	 * treating them as "known" namespaces (functions in these namespaces will
+	 * not generate "unresolved function" warnings).
+	 *
+	 * @param catalogFile path to a {@code prefix=uri} properties file
+	 */
+	public void loadCatalog(java.nio.file.Path catalogFile) {
+		Properties p = new Properties();
+		try (java.io.Reader r = java.nio.file.Files.newBufferedReader(catalogFile)) {
+			p.load(r);
+		} catch (IOException e) {
+			System.err.println("warning: cannot load catalog " + catalogFile + ": " + e.getMessage());
+			return;
+		}
+		for (Entry<Object, Object> e : p.entrySet())
+			defaultNamespaces.put(e.getKey().toString(),
+					new Namespace(e.getValue().toString(), e.getKey().toString()));
+	}
+
+
+	/**
+	 * Walk the given root AST and resolve all variable references and function
+	 * calls. Returns a list of {@link XQueryError}s describing any unresolved
+	 * references or other resolution-time issues. Never throws.
+	 */
+	public List<XQueryError> resolve(SimpleNode module) {
 		final Map<String, Namespace> namespaces = new HashMap<>();
 		namespaces.put("", Namespace.NULL);
 		namespaces.putAll(defaultNamespaces);
-		final NamespaceContext context = new NamespaceContext() {
 
-			@Override
-			public String getNamespaceURI(String prefix) {
-				if (!namespaces.containsKey(prefix))
-					throw new IllegalArgumentException("undeclared namespace "
-							+ prefix);
-				return namespaces.get(prefix).getUri();
-			}
 
-			@Override
-			public String getPrefix(String namespaceURI) {
-				for (Map.Entry<String, Namespace> e : namespaces.entrySet())
-					if (e.getValue().getUri().equals(namespaceURI))
-						return e.getKey();
-				return null;
-			}
 
-			@Override
-			public Iterator getPrefixes(String namespaceURI) {
-				List<String> r = new ArrayList<>();
-				for (Namespace ns : namespaces.values())
-					if (ns.getUri().equals(namespaceURI))
-						r.add(ns.getPrefix());
-				return r.iterator();
-			}
-		};
+		final List<XQueryError> errors = new ArrayList<>();
 		final Map<QName, List<Function>> functions = new HashMap<>();
 		module.jjtAccept(new XParserVisitor() {
 
-			private void declare(SimpleNode node, Variable v, int root)
-					throws ParseException {
+			private void declare(SimpleNode node, Variable v, int root) {
 				Variable vv = scope.lookupVariable(v.getName());
 				if (vv != null && !vv.getName().localName.equals("_")) {
-					System.err.println("warning, redeclaration of "
-							+ v.getName() + " at " + print(node)
-							+ "\nwas declared at " + print(vv.getNode()));
-					if (root == JJTMODULE)
-						throw new ParseException("warning, redeclaration of "
-								+ v.getName() + " at " + print(node));
+					errors.add(new XQueryError(
+							nodeFile(node), node.beginLine, node.beginColumn,
+							XQueryError.Severity.WARNING,
+							"redeclaration of " + v.getName()));
+					if (root == JJTMODULE) {
+						errors.add(new XQueryError(
+								nodeFile(node), node.beginLine, node.beginColumn,
+								XQueryError.Severity.ERROR,
+								"duplicate module-level variable " + v.getName()));
+						return; // do not re-add
+					}
 				}
 				Scope s = scope;
-				while (s.getNode().id != root && s != null)
+				while (s != null && s.getNode().id != root)
 					s = s.getParent();
-				s.add(v);
+				if (s != null) s.add(v);
 			}
 
-			private void declare(SimpleNode node, Function f, int root)
-					throws ParseException {
+			private void declare(SimpleNode node, Function f, int root) {
 				Function vv = scope.lookupFunction(f.getName());
 				if (vv != null) {
-					System.err.println("warning, redeclaration of "
-							+ f.getName() + " at " + print(node));
-					if (root == JJTMODULE)
-						throw new ParseException("warning, redeclaration of "
-								+ f.getName() + " at " + print(node));
+					errors.add(new XQueryError(
+							nodeFile(node), node.beginLine, node.beginColumn,
+							XQueryError.Severity.WARNING,
+							"redeclaration of function " + f.getName()));
+					if (root == JJTMODULE) return; // do not re-add
 				}
 				Scope s = scope;
-				while (s.getNode().id != root && s != null)
+				while (s != null && s.getNode().id != root)
 					s = s.getParent();
-				s.add(f);
+				if (s != null) s.add(f);
 			}
 
 			@Override
 			public Object visit(SimpleNode node, Object data) {
 				scope = new Scope(scope, node);
+				// Shared locals for the switch block (avoids duplicate-variable errors across cases)
+				SimpleNode name;
+				SimpleNode uri;
+				Namespace ns;
+				String qname;
+				int ix;
+				Variable v;
+				int scopeid;
 				try {
 					switch (node.id) {
-						case JJTMODULEDECL:
-							SimpleNode name = select(node, JJTNCNAME);
-							SimpleNode uri = select(node, JJTURILITERAL,
-									JJTSTRINGLITERAL);
-							currentNamespace = new Namespace(uri.m_value,
-									name.m_value);
+					case JJTMODULEDECL:
+						name = select(node, JJTNCNAME);
+						uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
+						currentNamespace = new Namespace(uri.m_value, name.m_value);
+						break;
+					case JJTMODULEIMPORT:
+						name = select(node, JJTNCNAME);
+						uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
+						ns = new Namespace(uri.m_value, name.m_value);
+						namespaces.put(name.m_value, ns);
+						break;
+					case JJTNAMESPACEDECL:
+						name = select(node, JJTNCNAME);
+						uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
+						ns = new Namespace(uri.m_value, name.m_value);
+						namespaces.put(name.m_value, ns);
+						break;
+					case JJTLETBINDING:
+					case JJTFORBINDING:
+					case JJTVARDECL:
+						name = select(node, JJTVARNAME, JJTQNAME);
+						qname = name.m_value;
+						ix = qname.indexOf(':');
+						v = new Variable(node, new QName(namespaces
+								.get(qname.substring(0, ix < 0 ? 0 : ix)),
+								qname.substring(ix + 1)));
+						scopeid = JJTMODULE;
+						if (node.id == JJTLETBINDING || node.id == JJTFORBINDING)
+							scopeid = JJTFLWOREXPR11;
+						declare(node, v, scopeid);
+						node.childrenAccept(this, data);
+						break;
+					case JJTINLINEFUNCTIONEXPR:
+						currentFunction = new AnonymousFunction(node);
+						break;
+					case JJTFUNCTIONDECL:
+						name = select(node, JJTFUNCTIONQNAME);
+						qname = name.m_value;
+						ix = qname.indexOf(':');
+						if (ix < 0) {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"no namespace prefix for function " + qname));
 							break;
-						case JJTMODULEIMPORT:
-							name = select(node, JJTNCNAME);
-							uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
-							Namespace ns = new Namespace(uri.m_value, name.m_value);
-							namespaces.put(name.m_value, ns);
+						}
+						ns = namespaces.get(qname.substring(0, ix));
+						if (ns == null) ns = currentNamespace;
+						if (ns == null) {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"unknown namespace for function " + qname));
 							break;
-						case JJTNAMESPACEDECL:
-							name = select(node, JJTNCNAME);
-							uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
-							ns = new Namespace(uri.m_value, name.m_value);
-							namespaces.put(name.m_value, ns);
+						}
+						if (!ns.getPrefix().equals(qname.substring(0, ix))) {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"function namespace " + ns + " should match module prefix in " + qname));
 							break;
-						case JJTLETBINDING:
-						case JJTFORBINDING:
-						case JJTVARDECL:
-							name = select(node, JJTVARNAME, JJTQNAME);
-							String qname = name.m_value;
-							int ix = qname.indexOf(':');
-							Variable v = new Variable(node, new QName(namespaces
-									.get(qname.substring(0, ix < 0 ? 0 : ix)),
-									qname.substring(ix + 1)));
-							int scopeid = JJTMODULE;
-							if (node.id == JJTLETBINDING
-									|| node.id == JJTFORBINDING)
-								scopeid = JJTFLWOREXPR11;
-							declare(node, v, scopeid);
-							SimpleNode type = select(node, JJTTYPEDECLARATION);
-							node.childrenAccept(this, data);
-							break;
-						case JJTINLINEFUNCTIONEXPR:
-							currentFunction = new AnonymousFunction(node);
-							break;
-						case JJTFUNCTIONDECL:
-							name = select(node, JJTFUNCTIONQNAME);
-							qname = name.m_value;
-							ix = qname.indexOf(':');
-							if (ix < 0)
-								throw new ParseException(
-										"no namespace prefix for function " + qname
-												+ " at " + print(node));
-							ns = namespaces
-									.get(qname.substring(0, ix < 0 ? 0 : ix));
-							if (ns == null)
-								ns = currentNamespace;
-							if (ns == null)
-								throw new ParseException(
-										"unknown namespace for function " + qname
-												+ " at " + print(node));
-							if (!ns.getPrefix().equals(qname.substring(0, ix)))
-								throw new ParseException("function namespace " + ns
-										+ " should match module in " + qname
-										+ " at " + print(node));
-							Function f = new Function(node, new QName(ns, qname
-									.substring(ix + 1)));
+						}
+						{ // block to allow local Function f
+							Function f = new Function(node, new QName(ns, qname.substring(ix + 1)));
 							currentFunction = f;
 							scopeid = -1;
 							declare(node, f, scopeid);
 							List<Function> ff = functions.get(f.getName());
-							if (ff == null)
-								functions.put(f.getName(),
-										ff = new LinkedList<Function>());
+							if (ff == null) functions.put(f.getName(), ff = new LinkedList<Function>());
 							ff.add(f);
 							node.childrenAccept(this, data);
+						}
+						break;
+					case JJTVARNAME:
+						if (!in(node, JJTFORBINDING, 0)
+								&& !in(node, JJTLETBINDING, 0)
+								&& !in(node, JJTVARDECL, 0)
+								&& !in(node, JJTCATCHERRORLIST, 0)) {
+						name = select(node, JJTQNAME);
+						qname = name.m_value;
+						ix = qname.indexOf(':');
+						VarRef vr = new VarRef(node, new QName(
+								namespaces.get(qname.substring(0, ix < 0 ? 0 : ix)),
+								qname.substring(ix + 1)));
+						Variable var = scope.lookupVariable(vr.getName());
+						if (var != null) {
+							vr.setVariable(var);
+						} else {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"undeclared variable $" + vr.getName()));
+						}
+						}
+						break;
+					case JJTFUNCTIONCALL:
+						name = select(node, JJTFUNCTIONQNAME);
+						qname = name.m_value;
+						ix = qname.indexOf(':');
+						if (ix > 0 && currentNamespace != null
+								&& qname.substring(0, ix).equals(currentNamespace.prefix))
+							ns = currentNamespace;
+						else
+							ns = ix > 0 ? namespaces.get(qname.substring(0, ix)) : Namespace.NULL;
+						if (ns == null) {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"unknown namespace prefix for function " + qname));
 							break;
-						case JJTVARNAME:
-							if (!in(node, JJTFORBINDING, 0)
-									&& !in(node, JJTLETBINDING, 0)
-									&& !in(node, JJTVARDECL, 0)
-									&& !in(node, JJTCATCHERRORLIST, 0)) {
-								name = select(node, JJTQNAME);
-								qname = name.m_value;
-								ix = qname.indexOf(':');
-								VarRef vr = new VarRef(node, new QName(namespaces
-										.get(qname.substring(0, ix < 0 ? 0 : ix)),
-										qname.substring(ix + 1)));
-								Variable var = scope.lookupVariable(vr.getName());
-								if (var != null)
-									vr.setVariable(var);
-								else {
-									System.err.println("undeclared variable "
-											+ vr.getName() + " at " + print(node));
-									throw new ParseException("undeclared variable "
-											+ vr.getName() + " at " + print(node));
-								}
-							}
-							break;
-						case JJTFUNCTIONCALL:
-							name = select(node, JJTFUNCTIONQNAME);
-							qname = name.m_value;
-							ix = qname.indexOf(':');
-							if (ix > 0
-									&& currentNamespace != null
-									&& qname.substring(0, ix).equals(
-											currentNamespace.prefix))
-								ns = currentNamespace;
-							else
-								ns = ix > 0 ? namespaces
-										.get(qname.substring(0, ix))
-										: Namespace.NULL;
-							if (ns == null)
-								throw new ParseException(
-										"unknown namespace for function " + qname
-												+ " at " + print(node));
-							FunctionCall fr = new FunctionCall(node, new QName(ns,
-									qname.substring(ix + 1)));
+						}
+						{ // block to allow local FunctionCall fr
+							FunctionCall fr = new FunctionCall(node, new QName(ns, qname.substring(ix + 1)));
+							FunctionCall savedFc = currentFunctionCall;
 							currentFunctionCall = fr;
 							node.childrenAccept(this, data);
+							currentFunctionCall = savedFc;
 							List<Function> fff = functions.get(fr.getName());
-							f = null;
+							Function fMatch = null;
 							if (fff != null)
 								for (Function x : fff)
 									if (x.arguments.size() == fr.arguments.size())
-										f = x;
-							if (f == null && fff != null)
-								f = fff.get(0);
-							if (f == null) {
-								if (!defaultFunctions.contains(qname) && defaultNamespaces
-										.get(fr.getName().namespace.prefix) == null)
-									System.err.println("unresolved function " + fr);
+										fMatch = x;
+							if (fMatch == null && fff != null) fMatch = fff.get(0);
+							if (fMatch == null) {
+								if (!defaultFunctions.contains(qname)
+										&& defaultNamespaces.get(fr.getName().namespace.prefix) == null) {
+									errors.add(new XQueryError(
+											nodeFile(node), node.beginLine, node.beginColumn,
+											XQueryError.Severity.WARNING,
+											"unresolved function " + qname));
+								}
 							} else {
-								fr.setFunction(f);
-								if (f != null) {
-									if (f.arguments.size() > fr.arguments.size())
-										throw new ParseException(
-												"too few args, expected "
-														+ f.arguments.size()
-														+ " but got "
-														+ fr.arguments.size()
-														+ " at " + qname + ", "
-														+ print(node));
-									else if (f.arguments.size() < fr.arguments
-											.size())
-										throw new ParseException(
-												"too many args, expected "
-														+ f.arguments.size()
-														+ " but got "
-														+ fr.arguments.size()
-														+ " at " + qname + ", "
-														+ print(node));
+								fr.setFunction(fMatch);
+								if (fMatch.arguments.size() > fr.arguments.size()) {
+									errors.add(new XQueryError(
+											nodeFile(node), node.beginLine, node.beginColumn,
+											XQueryError.Severity.ERROR,
+											"too few arguments for " + qname + ": expected "
+													+ fMatch.arguments.size() + " but got " + fr.arguments.size()));
+								} else if (fMatch.arguments.size() < fr.arguments.size()) {
+									errors.add(new XQueryError(
+											nodeFile(node), node.beginLine, node.beginColumn,
+											XQueryError.Severity.ERROR,
+											"too many arguments for " + qname + ": expected "
+													+ fMatch.arguments.size() + " but got " + fr.arguments.size()));
 								}
 							}
-							break;
-						case JJTPARAM:
-							name = select(node, JJTQNAME);
-							qname = name.m_value;
-							ix = qname.indexOf(':');
-							v = new Variable(node, new QName(namespaces.get(qname
-									.substring(0, ix < 0 ? 0 : ix)), qname
-											.substring(ix + 1)));
-							scopeid = JJTFUNCTIONDECL;
-							declare(node, v, scopeid);
-							type = select(node, JJTTYPEDECLARATION);
-							if (type != null) {
-							}
+						}
+						break;
+					case JJTPARAM:
+						name = select(node, JJTQNAME);
+						qname = name.m_value;
+						ix = qname.indexOf(':');
+						v = new Variable(node, new QName(
+								namespaces.get(qname.substring(0, ix < 0 ? 0 : ix)),
+								qname.substring(ix + 1)));
+						scopeid = JJTFUNCTIONDECL;
+						declare(node, v, scopeid);
+						if (currentFunction != null)
 							currentFunction.addArgument(v);
-							break;
-						case JJTARGUMENT:
+						break;
+					case JJTARGUMENT:
+						if (currentFunctionCall != null)
 							currentFunctionCall.addArgument(node);
-							break;
-						case JJTMODULE:
-							currentNamespace = null;
-						default:
-							node.childrenAccept(this, data);
-
+						node.childrenAccept(this, data);
+						break;
+					case JJTMODULE:
+						currentNamespace = null;
+					default:
+						node.childrenAccept(this, data);
 					}
-				} catch (ParseException e) {
-					throw new RuntimeException(e);
+				} catch (Exception e) {
+					// Collect unexpected errors rather than propagating
+					errors.add(new XQueryError(
+							nodeFile(node), node.beginLine, node.beginColumn,
+							XQueryError.Severity.ERROR,
+							e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
 				} finally {
 					scope = scope.getParent();
 				}
 				return data;
 			}
 		}, null);
+		return errors;
+	}
+
+	/** Returns the parser's module name for an AST node, or null if unavailable. */
+	private static String nodeFile(SimpleNode node) {
+		return (node.parser != null) ? node.parser.getModuleName() : null;
 	}
 }

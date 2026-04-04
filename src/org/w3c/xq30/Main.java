@@ -67,6 +67,33 @@ public class Main {
                 formatFile(formatFilePath, verify, skipComments);
                 return;
 
+            case "--validate":
+                if (args.length < 2) {
+                    System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] <file>");
+                    System.exit(1);
+                }
+                Path validateRoot = Path.of(System.getProperty("user.dir"));
+                Path catalogFile = null;
+                String validateFilePath = null;
+                for (int i = 1; i < args.length; i++) {
+                    switch (args[i]) {
+                        case "--root":
+                            if (++i < args.length) validateRoot = Path.of(args[i]);
+                            break;
+                        case "--catalog":
+                            if (++i < args.length) catalogFile = Path.of(args[i]);
+                            break;
+                        default:
+                            validateFilePath = args[i];
+                    }
+                }
+                if (validateFilePath == null) {
+                    System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] <file>");
+                    System.exit(1);
+                }
+                validateFile(validateFilePath, validateRoot, catalogFile);
+                return;
+
             case "--help":
                 printHelp();
                 return;
@@ -193,8 +220,7 @@ public class Main {
         String fileName = path.getFileName().toString().toLowerCase();
 
         String formatted;
-        if (fileName.endsWith(".xq") || fileName.endsWith(".xquery") || fileName.endsWith(".xqm")
-                || fileName.endsWith(".xqy") || fileName.endsWith(".xql")) {
+        if (isXQueryFile(fileName)) {
             formatted = XQueryFormatter.format(content, 2, true, skipComments);
             if (verify) {
                 try {
@@ -215,6 +241,21 @@ public class Main {
         }
 
         System.out.print(formatted);
+    }
+
+    private static void validateFile(String filePath, Path moduleRoot, Path catalogFile) throws Exception {
+        Path file = Path.of(filePath).toAbsolutePath();
+        if (!Files.exists(file)) {
+            System.err.println("File not found: " + filePath);
+            System.exit(1);
+        }
+        List<XQueryError> errors = XQueryValidator.validate(file, moduleRoot, catalogFile);
+        boolean hasError = false;
+        for (XQueryError e : errors) {
+            System.err.println(e);
+            if (e.getSeverity() == XQueryError.Severity.ERROR) hasError = true;
+        }
+        if (hasError) System.exit(1);
     }
 
     private static void assertAstEquals(SimpleNode expected, SimpleNode actual, String file) {
@@ -265,8 +306,9 @@ public class Main {
         System.out.println("xquery-support — XQuery/XSLT tools");
         System.out.println();
         System.out.println("Usage:");
-        System.out.println("  [options] <path...>  Parse XQuery files/directories");
-        System.out.println("  --format [--verify] [--skip-comments] <file>  Format a file and print to stdout");
+        System.out.println("  [options] <path..>  Parse XQuery files/directories");
+        System.out.println("  --format [--verify] [--skip-comments] <file>  Format a file");
+        System.out.println("  --validate [--root <dir>] [--catalog <file>] <file>  Validate references");
         System.out.println("  --lsp                Start LSP language server");
         System.out.println("  --help               Show this help");
         System.out.println();
@@ -274,6 +316,10 @@ public class Main {
         System.out.println("  -xml                 Output XML representation");
         System.out.println("  -verbose             Output AST tree");
         System.out.println("  -continue-on-error   Continue on parse errors (default: exit on first error)");
+        System.out.println();
+        System.out.println("Validate options:");
+        System.out.println("  --root <dir>         Module root for resolving absolute at-URIs (default: cwd)");
+        System.out.println("  --catalog <file>     Extra prefix=uri properties for known namespaces");
         System.out.println();
         System.out.println("Default: print file name and any error, exit on first error.");
     }
