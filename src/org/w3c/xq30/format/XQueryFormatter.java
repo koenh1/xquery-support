@@ -114,8 +114,12 @@ public class XQueryFormatter extends XParserDefaultVisitor {
         subFormatter.depth = 0; // format at depth=0; caller re-indents continuation lines
         subFormatter.indentStr = this.indentStr;
         subFormatter.sourceLines = this.sourceLines;
-        // Don't pass comments to sub-formatter: comments live at top level, not inside arg lists
+        // Pass comments through so hooks inside the subtree (e.g. inside inline functions)
+        // can emit them. Sync the consumed index back afterwards so they aren't re-emitted.
+        subFormatter.comments = this.comments;
+        subFormatter.nextCommentIdx = this.nextCommentIdx;
         subFormatter.visit(node, null);
+        this.nextCommentIdx = subFormatter.nextCommentIdx;
         return subFormatter.output.toString();
     }
 
@@ -469,7 +473,41 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 int idx = raw.indexOf('<');
                 if (idx != -1)
                     raw = raw.substring(idx);
-                append(raw.trim());
+                // For single-line elements just trim and emit as-is.
+                if (!raw.contains("\n")) {
+                    append(raw.trim());
+                    return data;
+                }
+                // Multi-line: re-indent relative to the current depth so the closing tag
+                // aligns with the opening tag and inner content is indented by one level.
+                String[] elemLines = raw.split("\n", -1);
+                // Find the minimum leading whitespace among lines 1..N (interior + closing).
+                // This is the original "base" column of the element's content/closing tag.
+                int originalBase = Integer.MAX_VALUE;
+                for (int i = 1; i < elemLines.length; i++) {
+                    String line = elemLines[i];
+                    if (!line.isBlank()) {
+                        int leading = line.length() - line.stripLeading().length();
+                        if (leading < originalBase) originalBase = leading;
+                    }
+                }
+                if (originalBase == Integer.MAX_VALUE) originalBase = 0;
+                // The new base is the current depth expressed as spaces.
+                // We always use spaces for the re-indent offset calculation even if
+                // indentStr is a tab, since the original source uses spaces.
+                String newBase = indentStr.repeat(depth);
+                // Emit first line (already at the current append position).
+                append(elemLines[0].stripTrailing());
+                for (int i = 1; i < elemLines.length; i++) {
+                    String line = elemLines[i];
+                    int leading = line.isBlank() ? 0 : line.length() - line.stripLeading().length();
+                    int relative = Math.max(0, leading - originalBase);
+                    nl();
+                    output.append(newBase);
+                    if (relative > 0) output.append(" ".repeat(relative));
+                    output.append(line.stripLeading().stripTrailing());
+                    lineOffset = newBase.length() + relative + line.stripLeading().stripTrailing().length();
+                }
                 return data;
 
             case XParserTreeConstants.JJTCOMPDOCCONSTRUCTOR:
@@ -517,6 +555,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTFORCLAUSE:
+                emitPendingComments(firstChildLine(node));
                 nl();
                 append("for ");
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -539,6 +578,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTLETCLAUSE:
+                emitPendingComments(firstChildLine(node));
                 nl();
                 append("let ");
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -608,6 +648,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTWHERECLAUSE:
+                emitPendingComments(firstChildLine(node));
                 nl();
                 append("where ");
                 indent();
@@ -616,6 +657,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTORDERBYCLAUSE:
+                emitPendingComments(firstChildLine(node));
                 nl();
                 append("order by ");
                 indent();
@@ -624,6 +666,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTRETURNCLAUSE:
+                emitPendingComments(firstChildLine(node));
                 nl();
                 append("return");
                 indent();
@@ -641,6 +684,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
                 indent();
                 nl();
+                emitPendingComments(firstChildLine(node.getChild(1)));
                 node.getChild(1).jjtAccept(this, data);
                 outdent();
 
@@ -650,6 +694,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 indent();
                 nl();
                 if (node.jjtGetNumChildren() > 2) {
+                    emitPendingComments(firstChildLine(node.getChild(2)));
                     node.getChild(2).jjtAccept(this, data);
                 }
                 outdent();
