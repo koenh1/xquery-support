@@ -26,6 +26,16 @@ public class FormatterApprovalTest {
     }
 
     @Test
+    public void testFunctionCall() throws Exception {
+        assertApproved("function_call");
+    }
+
+    @Test
+    public void testNestedLet() throws Exception {
+        assertApproved("nested_let");
+    }
+
+    @Test
     public void testFlworExpression() throws Exception {
         assertApproved("flwor_expression");
     }

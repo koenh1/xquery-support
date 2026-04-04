@@ -73,11 +73,20 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
     private String formatSubTree(SimpleNode node) {
         XQueryFormatter subFormatter = new XQueryFormatter();
-        subFormatter.depth = this.depth;
+        subFormatter.depth = 0;  // format at depth=0; caller re-indents continuation lines
         subFormatter.indentStr = this.indentStr;
         subFormatter.sourceLines = this.sourceLines;
         subFormatter.visit(node, null);
         return subFormatter.output.toString();
+    }
+
+    /**
+     * Adds the current indentation prefix to every line after the first in s.
+     * Used to embed pre-formatted (depth=0) subtree strings at the current depth.
+     */
+    private String reindent(String s) {
+        String prefix = indentStr.repeat(depth);
+        return s.replace("\n", "\n" + prefix);
     }
 
     private String extractSource(SimpleNode node) {
@@ -558,15 +567,21 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
                     String formattedArg = formatSubTree(node.getChild(i));
                     argStrings.add(formattedArg);
-                    totalLen += formattedArg.length();
+                    // Use the length of the first line for the line-length check
+                    int firstLineEnd = formattedArg.indexOf('\n');
+                    totalLen += firstLineEnd >= 0 ? firstLineEnd : formattedArg.length();
                 }
 
                 append("(");
-                if (totalLen > maxLineLength && !argStrings.isEmpty()) {
+                // Expand if total first-line content + current offset would exceed the limit,
+                // or if any argument is itself multi-line (already expanded)
+                boolean anyMultiLine = argStrings.stream().anyMatch(s -> s.contains("\n"));
+                if ((lineOffset + totalLen + 2 * Math.max(argStrings.size() - 1, 0) > maxLineLength
+                        || anyMultiLine) && !argStrings.isEmpty()) {
                     indent();
                     for (int i = 0; i < argStrings.size(); i++) {
                         nl();
-                        append(argStrings.get(i));
+                        append(reindent(argStrings.get(i)));
                         if (i < argStrings.size() - 1) append(",");
                     }
                     outdent();
