@@ -8,8 +8,9 @@ $a + $b
 
 
 
-
-declare function ns:greet($name as xs:string) as    xs:string {
+declare function ns:greet($name as xs:string, $object as object-node()?, $binary as binary()*) as    xs:string {
+    if (empty($object)) then  fn:error((),'no object ' || $name)
+else
 concat("Hello, ",$name)
 };
 ns:add(1, s:greet("world"))
