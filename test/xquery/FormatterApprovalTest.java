@@ -42,6 +42,11 @@ public class FormatterApprovalTest {
     }
 
     @Test
+    public void testNestedComment() throws Exception {
+        assertApproved("nested_comment");
+    }
+
+    @Test
     public void testNestedIfThenElse() throws Exception {
         assertApproved("nested_if_then_else");
     }
@@ -127,8 +132,10 @@ public class FormatterApprovalTest {
 
     /**
      * Recursive AST comparison that skips DirElemConstructor subtrees.
-     * The formatter copies XML literal elements verbatim via extractSource().trim(),
-     * which changes interior whitespace and therefore ElementContentChar child counts.
+     * The formatter copies XML literal elements verbatim via
+     * extractSource().trim(),
+     * which changes interior whitespace and therefore ElementContentChar child
+     * counts.
      * Matching the node type at the DirElemConstructor level is sufficient.
      */
     private void assertAstEquals(SimpleNode expected, SimpleNode actual, boolean insideDirElem) {
@@ -136,7 +143,8 @@ public class FormatterApprovalTest {
 
         // Skip deep comparison inside DirElemConstructor subtrees: whitespace-only
         // ElementContentChar counts legitimately differ after trim().
-        if (insideDirElem || expected.getId() == XParserTreeConstants.JJTDIRELEMCONSTRUCTOR) return;
+        if (insideDirElem || expected.getId() == XParserTreeConstants.JJTDIRELEMCONSTRUCTOR)
+            return;
 
         String ext = expected.getValue() == null ? "" : expected.getValue().trim();
         String act = actual.getValue() == null ? "" : actual.getValue().trim();

@@ -976,6 +976,7 @@
 
 
             private long commentPosition;
+            int nestedComment=0;
             public java.util.List commentStart=new java.util.ArrayList();
             public java.util.List commentEnd=new java.util.ArrayList();
 
@@ -984,11 +985,17 @@
               */
             private void pushCommentState()
             {
+               nestedComment++;
                commentStart.add(input_stream.getLine()*0x100000000L+input_stream.getColumn());
                pushState();
             }
 
+            private void nestedCommentStart() {
+              nestedComment++;
+            }
+
             private void popCommentState() {
+               if (--nestedComment>0) return;
                commentEnd.add(input_stream.getLine()*0x100000000L+input_stream.getColumn());
                popState();
             }

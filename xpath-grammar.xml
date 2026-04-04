@@ -4517,7 +4517,7 @@ ErrorVal ::= "$" VarName
       <g:transition action="popCommentState">
         <g:tref name="CommentEnd"/>
       </g:transition>
-      <g:transition next-state="EXPR_COMMENT">
+      <g:transition next-state="EXPR_COMMENT" action="nestedCommentStart">
         <g:tref name="CommentStart"/>
       </g:transition>
       <g:transition>
