@@ -44,23 +44,26 @@ public class Main {
 
             case "--format":
                 if (args.length < 2) {
-                    System.err.println("Usage: --format [--verify] <file>");
+                    System.err.println("Usage: --format [--verify] [--skip-comments] <file>");
                     System.exit(1);
                 }
                 boolean verify = false;
+                boolean skipComments = false;
                 String formatFilePath = null;
                 for (int i = 1; i < args.length; i++) {
                     if (args[i].equals("--verify")) {
                         verify = true;
+                    } else if (args[i].equals("--skip-comments")) {
+                        skipComments = true;
                     } else {
                         formatFilePath = args[i];
                     }
                 }
                 if (formatFilePath == null) {
-                    System.err.println("Usage: --format [--verify] <file>");
+                    System.err.println("Usage: --format [--verify] [--skip-comments] <file>");
                     System.exit(1);
                 }
-                formatFile(formatFilePath, verify);
+                formatFile(formatFilePath, verify, skipComments);
                 return;
 
             case "--help":
@@ -183,7 +186,7 @@ public class Main {
                 || name.endsWith(".xql");
     }
 
-    private static void formatFile(String filePath, boolean verify) throws Exception {
+    private static void formatFile(String filePath, boolean verify, boolean skipComments) throws Exception {
         Path path = Path.of(filePath);
         String content = Files.readString(path);
         String fileName = path.getFileName().toString().toLowerCase();
@@ -191,7 +194,7 @@ public class Main {
         String formatted;
         if (fileName.endsWith(".xq") || fileName.endsWith(".xquery") || fileName.endsWith(".xqm")
                 || fileName.endsWith(".xqy") || fileName.endsWith(".xql")) {
-            formatted = XQueryFormatter.format(content);
+            formatted = XQueryFormatter.format(content, 2, true, skipComments);
             if (verify) {
                 try {
                     SimpleNode expectedAst = (SimpleNode) new XParseTree().parseModule(filePath, content);
@@ -235,7 +238,7 @@ public class Main {
         System.out.println();
         System.out.println("Usage:");
         System.out.println("  [options] <path...>  Parse XQuery files/directories");
-        System.out.println("  --format [--verify] <file>  Format a file and print to stdout");
+        System.out.println("  --format [--verify] [--skip-comments] <file>  Format a file and print to stdout");
         System.out.println("  --lsp                Start LSP language server");
         System.out.println("  --help               Show this help");
         System.out.println();

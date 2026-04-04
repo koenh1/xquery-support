@@ -1,3 +1,6 @@
+(: comment
+  line2
+ :)
 module namespace utils = "http://namespace.com/wkbe/utils";
 
 import module namespace admin = "http://marklogic.com/xdmp/admin" at "/MarkLogic/admin.xqy";

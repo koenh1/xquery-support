@@ -970,7 +970,27 @@
             private void pushState()
             {
                 <xsl:if test="$debugTokenStates">System.err.println("pushing: "+lexStateNames[curLexState]); printLinePos();</xsl:if>
-                stateStack.addElement(new Integer(curLexState));
+                stateStack.addElement(curLexState);
+            }
+
+
+
+            private long commentPosition;
+            public java.util.List commentStart=new java.util.ArrayList();
+            public java.util.List commentEnd=new java.util.ArrayList();
+
+            /**
+              * Push the current state onto the state stack.
+              */
+            private void pushCommentState()
+            {
+               commentStart.add(input_stream.getLine()*0x100000000L+input_stream.getColumn());
+               pushState();
+            }
+
+            private void popCommentState() {
+               commentEnd.add(input_stream.getLine()*0x100000000L+input_stream.getColumn());
+               popState();
             }
 
             /**
@@ -980,7 +1000,7 @@
             private void pushState(int state)
             {
                 <xsl:if test="$debugTokenStates">System.err.println("push "+lexStateNames[state]); printLinePos();</xsl:if>
-                stateStack.push(new Integer(state));
+                stateStack.push(state);
             }
 
             /**

@@ -4462,7 +4462,7 @@ ErrorVal ::= "$" VarName
       <g:transition next-state="XML_COMMENT" action="pushState" if="xcore xquery10 xquery30">
         <g:tref name="DirCommentStart"/>
       </g:transition>
-      <g:transition next-state="EXPR_COMMENT" action="pushState">
+      <g:transition next-state="EXPR_COMMENT" action="pushCommentState">
         <g:tref name="CommentStart"/>
       </g:transition>
       <g:transition next-state="PROCESSING_INSTRUCTION" action="pushState" if="xcore xquery10 xquery30">
@@ -4514,10 +4514,10 @@ ErrorVal ::= "$" VarName
       <g:description>The "(:" token marks the beginning of an expression
                 Comment, and the ":)" token marks the end. This allows no special
                 interpretation of other characters in this state.</g:description>
-      <g:transition action="popState">
+      <g:transition action="popCommentState">
         <g:tref name="CommentEnd"/>
       </g:transition>
-      <g:transition next-state="EXPR_COMMENT" action="pushState">
+      <g:transition next-state="EXPR_COMMENT">
         <g:tref name="CommentStart"/>
       </g:transition>
       <g:transition>
