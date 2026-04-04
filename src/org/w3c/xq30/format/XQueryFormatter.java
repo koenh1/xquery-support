@@ -96,11 +96,31 @@ public class XQueryFormatter extends XParserDefaultVisitor {
         }
     }
 
+    /** Tracks the highest source line number reached during traversal.
+     *  Updated at the top of visit(); used by nl() to flush comments
+     *  that are now "behind" the current position in the source.
+     */
+    private int currentSourceLine = 0;
+
     private void nl() {
+        // Flush any pending comments whose beginLine < currentSourceLine.
+        if (currentSourceLine > 0) {
+            emitPendingComments(currentSourceLine);
+        }
         if (lineOffset > 0) {
             output.append("\n");
             lineOffset = 0;
         }
+    }
+
+    /**
+     * Emits a blank separator line WITHOUT triggering comment emission.
+     * Used between declarations so the separator appears BEFORE any comment
+     * that belongs to the next declaration.
+     */
+    private void blankLine() {
+        if (lineOffset > 0) { output.append('\n'); lineOffset = 0; }
+        output.append('\n');
     }
 
     private void space() {
@@ -219,8 +239,10 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
     @Override
     public Object visit(SimpleNode node, Object data) {
-        if (node.getValue() != null) {
-            // For simple cases where node directly holds value, can append it
+        // Advance source-line tracker so nl() knows which comments to flush.
+        int line = firstChildLine(node);
+        if (line > 0 && line < Integer.MAX_VALUE) {
+            currentSourceLine = Math.max(currentSourceLine, line);
         }
 
         switch (node.getId()) {
@@ -248,7 +270,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTQUERYBODY:
-                emitPendingComments(firstChildLine(node));
                 node.childrenAccept(this, data);
                 return data;
 
@@ -485,9 +506,9 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 // This is the original "base" column of the element's content/closing tag.
                 int originalBase = Integer.MAX_VALUE;
                 for (int i = 1; i < elemLines.length; i++) {
-                    String line = elemLines[i];
-                    if (!line.isBlank()) {
-                        int leading = line.length() - line.stripLeading().length();
+                    String elemLine = elemLines[i];
+                    if (!elemLine.isBlank()) {
+                        int leading = elemLine.length() - elemLine.stripLeading().length();
                         if (leading < originalBase) originalBase = leading;
                     }
                 }
@@ -499,14 +520,14 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 // Emit first line (already at the current append position).
                 append(elemLines[0].stripTrailing());
                 for (int i = 1; i < elemLines.length; i++) {
-                    String line = elemLines[i];
-                    int leading = line.isBlank() ? 0 : line.length() - line.stripLeading().length();
+                    String elemLine = elemLines[i];
+                    int leading = elemLine.isBlank() ? 0 : elemLine.length() - elemLine.stripLeading().length();
                     int relative = Math.max(0, leading - originalBase);
                     nl();
                     output.append(newBase);
                     if (relative > 0) output.append(" ".repeat(relative));
-                    output.append(line.stripLeading().stripTrailing());
-                    lineOffset = newBase.length() + relative + line.stripLeading().stripTrailing().length();
+                    output.append(elemLine.stripLeading().stripTrailing());
+                    lineOffset = newBase.length() + relative + elemLine.stripLeading().stripTrailing().length();
                 }
                 return data;
 
@@ -555,7 +576,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTFORCLAUSE:
-                emitPendingComments(firstChildLine(node));
                 nl();
                 append("for ");
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -578,7 +598,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTLETCLAUSE:
-                emitPendingComments(firstChildLine(node));
                 nl();
                 append("let ");
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -648,7 +667,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTWHERECLAUSE:
-                emitPendingComments(firstChildLine(node));
                 nl();
                 append("where ");
                 indent();
@@ -657,7 +675,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTORDERBYCLAUSE:
-                emitPendingComments(firstChildLine(node));
                 nl();
                 append("order by ");
                 indent();
@@ -666,7 +683,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTRETURNCLAUSE:
-                emitPendingComments(firstChildLine(node));
                 nl();
                 append("return");
                 indent();
@@ -684,6 +700,10 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
                 indent();
                 nl();
+                // Same-line comments (e.g. `then (: comment :)`) have beginLine equal to
+                // the `then` line. currentSourceLine is also that line so nl() won't flush
+                // them. Use firstChildLine(thenChild) explicitly so we advance the threshold
+                // to the expression's first line, which is > the comment's line.
                 emitPendingComments(firstChildLine(node.getChild(1)));
                 node.getChild(1).jjtAccept(this, data);
                 outdent();
@@ -793,14 +813,11 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 break;
 
             case XParserTreeConstants.JJTANNOTATEDDECL:
-                // Flush any comments that precede this declaration
-                emitPendingComments(firstChildLine(node));
-                // Blank line before each declare (function/variable), but not at the very start
-                // of output
+                // blankLine() bypasses nl() so the separator appears BEFORE any
+                // pending comment; the comment itself is then flushed by the first
+                // nl() call inside append("declare ...").
                 if (output.length() > 0) {
-                    nl();
-                    output.append("\n");
-                    lineOffset = 0;
+                    blankLine();
                 }
                 append("declare ");
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -811,7 +828,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTOPTIONDECL:
-                emitPendingComments(firstChildLine(node));
                 nl();
                 append("declare option ");
                 node.getChild(0).jjtAccept(this, data);

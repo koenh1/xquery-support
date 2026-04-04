@@ -4,6 +4,7 @@ let $i1 := 1
   let $i4 := 4
   let $i5 := 
     let $ii5 := 5
+      (: comment for $ii5 :)
       let $ii6 := 6
       return
         $ii5 + $ii6
