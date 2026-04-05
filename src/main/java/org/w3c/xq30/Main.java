@@ -5,6 +5,7 @@ import org.w3c.xq30.format.XsltFormatter;
 import org.w3c.xq30.lsp.ServerLauncher;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -72,7 +73,7 @@ public class Main {
                     System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] <file>");
                     System.exit(1);
                 }
-                Path validateRoot = Path.of(System.getProperty("user.dir"));
+                Path validateRoot = null; // null = auto-detect
                 Path catalogFile = null;
                 String validateFilePath = null;
                 for (int i = 1; i < args.length; i++) {
@@ -249,6 +250,9 @@ public class Main {
             System.err.println("File not found: " + filePath);
             System.exit(1);
         }
+        if (moduleRoot == null) {
+            moduleRoot = detectModuleRoot(file);
+        }
         List<XQueryError> errors = XQueryValidator.validate(file, moduleRoot, catalogFile);
         boolean hasError = false;
         for (XQueryError e : errors) {
@@ -256,6 +260,50 @@ public class Main {
             if (e.getSeverity() == XQueryError.Severity.ERROR) hasError = true;
         }
         if (hasError) System.exit(1);
+    }
+
+    /**
+     * Auto-detect the module root for a MarkLogic-style XQuery project.
+     *
+     * <p>Reads the entry file and extracts the first absolute {@code at} URI
+     * (one starting with {@code /}). Then walks up the ancestor directories of
+     * the entry file until it finds one where
+     * {@code ancestor / atUri.substring(1)} exists on disk. That ancestor is
+     * the module root.
+     *
+     * <p>Falls back to the current working directory when no absolute import
+     * is found or no ancestor resolves it.
+     *
+     * @param entryFile absolute path to the entry XQuery file
+     * @return the detected (or fallback) module root directory
+     */
+    private static Path detectModuleRoot(Path entryFile) {
+        String content;
+        try {
+            content = Files.readString(entryFile);
+        } catch (IOException e) {
+            return Path.of(System.getProperty("user.dir"));
+        }
+
+        // Find first absolute at-URI: at "/some/path.xqy"
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\\bat\\s+\"(/[^\"]+)\"")
+                .matcher(content);
+        if (!m.find()) {
+            return Path.of(System.getProperty("user.dir"));
+        }
+        String atPath = m.group(1); // e.g. "/lib/xquery/commons/utils.xqy"
+
+        // Walk up ancestors looking for one where atPath resolves to an existing file
+        Path dir = entryFile.getParent();
+        while (dir != null) {
+            Path candidate = dir.resolve(atPath.substring(1)).normalize();
+            if (Files.exists(candidate)) {
+                return dir;
+            }
+            dir = dir.getParent();
+        }
+        return Path.of(System.getProperty("user.dir"));
     }
 
     private static void assertAstEquals(SimpleNode expected, SimpleNode actual, String file) {
@@ -318,7 +366,8 @@ public class Main {
         System.out.println("  -continue-on-error   Continue on parse errors (default: exit on first error)");
         System.out.println();
         System.out.println("Validate options:");
-        System.out.println("  --root <dir>         Module root for resolving absolute at-URIs (default: cwd)");
+        System.out.println("  --root <dir>         Module root for resolving absolute at-URIs");
+        System.out.println("                       (default: auto-detected from entry file imports)");
         System.out.println("  --catalog <file>     Extra prefix=uri properties for known namespaces");
         System.out.println();
         System.out.println("Default: print file name and any error, exit on first error.");

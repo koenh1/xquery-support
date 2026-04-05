@@ -19,10 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
-import javax.management.RuntimeErrorException;
-import javax.print.attribute.standard.Severity;
-
-import org.w3c.xq30.format.XQueryFormatter;
 
 import java.util.Properties;
 import java.util.Set;
@@ -753,6 +749,21 @@ public class XParseTree {
 							// only declare let/for bindings here to avoid "duplicate" errors
 							if (node.id != JJTVARDECL)
 								declare(node, v, scopeid);
+							// Also declare the positional variable ($pos in "for $x at $pos in ...")
+							if (node.id == JJTFORBINDING) {
+								SimpleNode posVar = select(node, JJTPOSITIONALVAR);
+								if (posVar != null) {
+									SimpleNode posName = select(posVar, JJTVARNAME, JJTQNAME);
+									if (posName != null) {
+										String posQname = posName.m_value;
+										int posIx = posQname.indexOf(':');
+										Variable posV = new Variable(posVar, new QName(
+												namespaces.get(posQname.substring(0, posIx < 0 ? 0 : posIx)),
+												posQname.substring(posIx + 1)));
+										declare(posVar, posV, JJTFLWOREXPR11);
+									}
+								}
+							}
 							node.childrenAccept(this, data);
 							break;
 						case JJTINLINEFUNCTIONEXPR:
@@ -784,7 +795,9 @@ public class XParseTree {
 							if (!in(node, JJTFORBINDING, 0)
 									&& !in(node, JJTLETBINDING, 0)
 									&& !in(node, JJTVARDECL, 0)
-									&& !in(node, JJTCATCHERRORLIST, 0)) {
+									&& !in(node, JJTCATCHERRORLIST, 0)
+									&& !in(node, JJTPOSITIONALVAR, 0)
+									&& !in(node, JJTCASECLAUSE, 0)) {
 								name = select(node, JJTQNAME);
 								qname = name.m_value;
 								ix = qname.indexOf(':');
@@ -802,6 +815,24 @@ public class XParseTree {
 								}
 							}
 							break;
+						case JJTCASECLAUSE: {
+							// typeswitch(...) case $s as T return ... — declare $s into this clause's scope
+							// Grammar: CaseClause → ["$" VarName() "as"] SequenceTypeUnion() "return" ExprSingle()
+							SimpleNode caseVarName = select(node, JJTVARNAME);
+							if (caseVarName != null) {
+								SimpleNode caseQn = select(caseVarName, JJTQNAME);
+								String caseQname = caseQn != null ? caseQn.m_value : caseVarName.m_value;
+								if (caseQname != null) {
+									int caseIx = caseQname.indexOf(':');
+									Variable caseVar = new Variable(caseVarName, new QName(
+											namespaces.get(caseQname.substring(0, caseIx < 0 ? 0 : caseIx)),
+											caseQname.substring(caseIx + 1)));
+									scope.add(caseVar);
+								}
+							}
+							node.childrenAccept(this, data);
+							break;
+						}
 						case JJTFUNCTIONCALL:
 							name = select(node, JJTFUNCTIONQNAME);
 							qname = name.m_value;
@@ -883,11 +914,56 @@ public class XParseTree {
 							if (currentFunction != null)
 								currentFunction.addArgument(v);
 							break;
+						case JJTARGUMENTLIST: {
+							// ArgumentList is a child of both JJTFUNCTIONCALL (named calls)
+							// and PostfixExpr (dynamic invocations: $f(1,2), (fn)(x), etc.).
+							//
+							// For named calls, the JJTFUNCTIONCALL case already saves/restores
+							// currentFunctionCall around childrenAccept — we must not interfere.
+							//
+							// For dynamic invocations there is no such management, so inner
+							// JJTARGUMENTs would wrongly be counted against any outer named call.
+							// Null currentFunctionCall only when the parent is NOT JJTFUNCTIONCALL.
+							SimpleNode alParent = node.getParent();
+							if (alParent != null && alParent.id == JJTFUNCTIONCALL) {
+								node.childrenAccept(this, data);
+							} else {
+								FunctionCall savedFcForList = currentFunctionCall;
+								currentFunctionCall = null;
+								node.childrenAccept(this, data);
+								currentFunctionCall = savedFcForList;
+							}
+							break;
+						}
 						case JJTARGUMENT:
 							if (currentFunctionCall != null)
 								currentFunctionCall.addArgument(node);
 							node.childrenAccept(this, data);
 							break;
+						case JJTCATCHCLAUSE: {
+							// catch ($ex) { body } — declare $ex into this clause's scope.
+							// Grammar: CatchClause → CatchErrorList → VarName
+							// (VarRef is #void so it is not an AST node; the VarName appears directly
+							// as a child of CatchErrorList in the "($var)" form.)
+							SimpleNode errorList = select(node, JJTCATCHERRORLIST);
+							if (errorList != null) {
+								SimpleNode varName = select(errorList, JJTVARNAME);
+								if (varName != null) {
+									SimpleNode qn = select(varName, JJTQNAME);
+									String catchQname = qn != null ? qn.m_value : varName.m_value;
+									if (catchQname != null) {
+										int catchIx = catchQname.indexOf(':');
+										Variable catchVar = new Variable(varName, new QName(
+												namespaces.get(catchQname.substring(0, catchIx < 0 ? 0 : catchIx)),
+												catchQname.substring(catchIx + 1)));
+										// Declare in the catch clause's own scope
+										scope.add(catchVar);
+									}
+								}
+							}
+							node.childrenAccept(this, data);
+							break;
+						}
 						case JJTMODULE:
 							currentNamespace = null;
 						default:
