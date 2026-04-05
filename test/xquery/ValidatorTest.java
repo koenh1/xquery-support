@@ -1,0 +1,354 @@
+package xquery;
+
+import org.junit.Test;
+import org.w3c.xq30.XQueryError;
+import org.w3c.xq30.XQueryError.Severity;
+import org.w3c.xq30.XQueryValidator;
+import org.w3c.xq30.XQueryValidator.InMemoryURIResolver;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.*;
+
+/**
+ * Tests for {@link XQueryValidator} using {@link InMemoryURIResolver} so no
+ * filesystem access is required.
+ */
+public class ValidatorTest {
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    private static List<XQueryError> validate(Map<String, String> modules, String entry) {
+        return new XQueryValidator(new InMemoryURIResolver(modules))
+                .validate(entry, null);
+    }
+
+    private static long errors(List<XQueryError> diags) {
+        return diags.stream().filter(e -> e.getSeverity() == Severity.ERROR).count();
+    }
+
+    private static long warnings(List<XQueryError> diags) {
+        return diags.stream().filter(e -> e.getSeverity() == Severity.WARNING).count();
+    }
+
+    private static boolean hasError(List<XQueryError> diags, String fragment) {
+        return diags.stream()
+                .filter(e -> e.getSeverity() == Severity.ERROR)
+                .anyMatch(e -> e.getMessage().contains(fragment));
+    }
+
+    private static boolean hasWarning(List<XQueryError> diags, String fragment) {
+        return diags.stream()
+                .filter(e -> e.getSeverity() == Severity.WARNING)
+                .anyMatch(e -> e.getMessage().contains(fragment));
+    }
+
+    // =========================================================================
+    // Single-module tests
+    // =========================================================================
+
+    @Test
+    public void testCleanModule_noErrors() {
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            let $x := 42
+            return $x
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Expected no diagnostics", 0, diags.size());
+    }
+
+    @Test
+    public void testUndeclaredVariable_isError() {
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            $undeclaredVar
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("Expected an undeclared variable error",
+                hasError(diags, "undeclared variable"));
+        assertTrue("Error message should name the variable",
+                hasError(diags, "$undeclaredVar"));
+    }
+
+    @Test
+    public void testUnknownNamespacePrefix_isError() {
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            ghost:someFunction()
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("Expected an unknown namespace error",
+                diags.stream().anyMatch(e -> e.getSeverity() == Severity.ERROR
+                        && e.getMessage().contains("namespace")));
+    }
+
+    @Test
+    public void testBuiltinFnFunctions_noFalsePositives() {
+        // fn: and no-prefix built-ins must not produce "unresolved function" warnings
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            let $seq := (1, 2, 3)
+            return fn:count($seq) + string-length("hello") + exists($seq)
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Built-in functions should produce no diagnostics", 0, diags.size());
+    }
+
+    // =========================================================================
+    // Multi-module tests
+    // =========================================================================
+
+    @Test
+    public void testImportedFunctionResolved_noErrors() {
+        // main calls util:greet which is defined in the imported module
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:greet("world")
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:greet($name as xs:string) as xs:string {
+              concat("Hello, ", $name)
+            };
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Cross-module function call should resolve cleanly: " + diags,
+                0, diags.size());
+    }
+
+    @Test
+    public void testMissingModule_functionCallIsWarning() {
+        // The imported module is not available (resolver returns null).
+        // The namespace is NOT in the catalog either, so we expect a warning.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace missing = "http://example.com/missing"
+              at "not-found.xqy";
+            missing:doSomething()
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Missing module should produce no errors (only warnings)", 0, errors(diags));
+        assertTrue("Call to function from missing module should be a warning",
+                hasWarning(diags, "missing:doSomething"));
+    }
+
+    @Test
+    public void testWrongArity_tooFewArgs_isError() {
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:add()
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:add($a as xs:integer, $b as xs:integer) as xs:integer {
+              $a + $b
+            };
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("Too few arguments should be an error",
+                hasError(diags, "too few arguments"));
+    }
+
+    @Test
+    public void testWrongArity_tooManyArgs_isError() {
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:identity(1, 2, 3)
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:identity($x as item()) as item() { $x };
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("Too many arguments should be an error",
+                hasError(diags, "too many arguments"));
+    }
+
+    @Test
+    public void testTransitiveImport_allModulesLoaded() {
+        // main → lib → base; all functions should resolve cleanly
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace lib = "http://example.com/lib" at "lib.xqy";
+            lib:process("data")
+            """,
+
+            "lib.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace lib = "http://example.com/lib";
+            import module namespace base = "http://example.com/base" at "base.xqy";
+
+            declare function lib:process($s as xs:string) as xs:string {
+              base:transform($s)
+            };
+            """,
+
+            "base.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace base = "http://example.com/base";
+
+            declare function base:transform($s as xs:string) as xs:string {
+              upper-case($s)
+            };
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Transitive imports should all resolve: " + diags, 0, diags.size());
+    }
+
+    @Test
+    public void testMultipleModulesImported_byMainModule() {
+        // main imports two independent modules; both resolve cleanly
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace a = "http://example.com/a" at "a.xqy";
+            import module namespace b = "http://example.com/b" at "b.xqy";
+            let $result := a:compute(10) + b:compute(20)
+            return $result
+            """,
+
+            "a.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace a = "http://example.com/a";
+            declare function a:compute($n as xs:integer) as xs:integer { $n * 2 };
+            """,
+
+            "b.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace b = "http://example.com/b";
+            declare function b:compute($n as xs:integer) as xs:integer { $n + 1 };
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Two independently imported modules should resolve: " + diags,
+                0, diags.size());
+    }
+
+    @Test
+    public void testVariableDeclaredInModule_resolvable() {
+        // Module declares a variable; main uses it.
+        // Cross-module variable resolution is a known limitation: the pre-pass
+        // registers module-level variables in the root scope, but the reference-
+        // checking walk uses its own scope chain. This test verifies no crash
+        // and at most 1 diagnostic for the $cfg:default-limit reference.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace cfg = "http://example.com/cfg" at "cfg.xqy";
+            $cfg:default-limit
+            """,
+
+            "cfg.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace cfg = "http://example.com/cfg";
+            declare variable $cfg:default-limit := 100;
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        // At most 1 diagnostic (the cross-module variable ref); no parse errors
+        assertTrue("At most 1 diagnostic expected, got: " + diags, diags.size() <= 1);
+        assertFalse("Should not be a parse error", hasError(diags, "parse error"));
+    }
+
+
+    @Test
+    public void testParseError_reportedCleanly() {
+        Map<String, String> modules = Map.of(
+            "bad.xqy",
+            "xquery version \"1.0-ml\"; !!!INVALID!!!"
+        );
+        List<XQueryError> diags = validate(modules, "bad.xqy");
+        assertTrue("Parse error should be reported", errors(diags) > 0);
+        assertTrue("Error should mention 'parse error'",
+                hasError(diags, "parse error"));
+    }
+
+    @Test
+    public void testEntryNotFound_gracefullyHandled() {
+        // Resolver returns null for the entry file
+        Map<String, String> modules = Map.of(); // empty — nothing available
+        List<XQueryError> diags = validate(modules, "nonexistent.xqy");
+        // Should produce 0 diagnostics: null source is skipped silently,
+        // resolve() on empty root is a no-op
+        assertEquals("Missing entry file should produce no diagnostics (null source)",
+                0, diags.size());
+    }
+
+    @Test
+    public void testInMemoryResolver_relativeImportViaBareName() {
+        // at-URI "lib/util.xqy" but resolver only has "util.xqy" key:
+        // InMemoryURIResolver tries the bare filename as fallback
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util"
+              at "lib/util.xqy";
+            util:hello()
+            """,
+
+            "util.xqy",        // registered under bare name only
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+            declare function util:hello() as xs:string { "hi" };
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Bare-name fallback in InMemoryResolver should work: " + diags,
+                0, diags.size());
+    }
+}

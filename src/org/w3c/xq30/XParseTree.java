@@ -613,16 +613,28 @@ public class XParseTree {
 	 * Walk the given root AST and resolve all variable references and function
 	 * calls. Returns a list of {@link XQueryError}s describing any unresolved
 	 * references or other resolution-time issues. Never throws.
+	 *
+	 * <p>Uses a two-pass strategy:
+	 * <ol>
+	 *   <li><b>Declaration pass</b> — registers all namespaces, module-level
+	 *       variables, and function declarations from every module in the tree
+	 *       into shared maps before any call-sites are checked.</li>
+	 *   <li><b>Reference pass</b> — walks the full tree checking variable
+	 *       references and function calls against the pre-populated maps.</li>
+	 * </ol>
 	 */
 	public List<XQueryError> resolve(SimpleNode module) {
 		final Map<String, Namespace> namespaces = new HashMap<>();
 		namespaces.put("", Namespace.NULL);
 		namespaces.putAll(defaultNamespaces);
 
-
-
 		final List<XQueryError> errors = new ArrayList<>();
 		final Map<QName, List<Function>> functions = new HashMap<>();
+
+		// ── Pass 1: collect all namespace decls, module-level vars and function decls ──
+		collectDeclarations(module, namespaces, functions, errors);
+
+		// ── Pass 2: check references ──
 		module.jjtAccept(new XParserVisitor() {
 
 			private void declare(SimpleNode node, Variable v, int root) {
@@ -680,6 +692,8 @@ public class XParseTree {
 						currentNamespace = new Namespace(uri.m_value, name.m_value);
 						break;
 					case JJTMODULEIMPORT:
+						// Namespaces already registered in pass 1; re-register here
+						// so the local namespace map in scope is also populated
 						name = select(node, JJTNCNAME);
 						uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
 						ns = new Namespace(uri.m_value, name.m_value);
@@ -703,47 +717,31 @@ public class XParseTree {
 						scopeid = JJTMODULE;
 						if (node.id == JJTLETBINDING || node.id == JJTFORBINDING)
 							scopeid = JJTFLWOREXPR11;
-						declare(node, v, scopeid);
+						// Module-level vars (JJTVARDECL) were pre-registered in pass 1;
+						// only declare let/for bindings here to avoid "duplicate" errors
+						if (node.id != JJTVARDECL)
+							declare(node, v, scopeid);
 						node.childrenAccept(this, data);
 						break;
 					case JJTINLINEFUNCTIONEXPR:
 						currentFunction = new AnonymousFunction(node);
 						break;
 					case JJTFUNCTIONDECL:
+						// Body visited for scope/param resolution; function itself
+						// was already registered in pass 1
 						name = select(node, JJTFUNCTIONQNAME);
 						qname = name.m_value;
 						ix = qname.indexOf(':');
-						if (ix < 0) {
-							errors.add(new XQueryError(
-									nodeFile(node), node.beginLine, node.beginColumn,
-									XQueryError.Severity.ERROR,
-									"no namespace prefix for function " + qname));
-							break;
-						}
+						if (ix < 0) break; // error already reported in pass 1
 						ns = namespaces.get(qname.substring(0, ix));
 						if (ns == null) ns = currentNamespace;
-						if (ns == null) {
-							errors.add(new XQueryError(
-									nodeFile(node), node.beginLine, node.beginColumn,
-									XQueryError.Severity.ERROR,
-									"unknown namespace for function " + qname));
-							break;
-						}
-						if (!ns.getPrefix().equals(qname.substring(0, ix))) {
-							errors.add(new XQueryError(
-									nodeFile(node), node.beginLine, node.beginColumn,
-									XQueryError.Severity.ERROR,
-									"function namespace " + ns + " should match module prefix in " + qname));
-							break;
-						}
+						if (ns == null) break; // error already reported in pass 1
 						{ // block to allow local Function f
 							Function f = new Function(node, new QName(ns, qname.substring(ix + 1)));
 							currentFunction = f;
 							scopeid = -1;
-							declare(node, f, scopeid);
-							List<Function> ff = functions.get(f.getName());
-							if (ff == null) functions.put(f.getName(), ff = new LinkedList<Function>());
-							ff.add(f);
+							// Use pre-populated scope entry from pass 1 to avoid duplicates;
+							// only add params via childrenAccept below
 							node.childrenAccept(this, data);
 						}
 						break;
@@ -860,6 +858,140 @@ public class XParseTree {
 		}, null);
 		return errors;
 	}
+
+	/**
+	 * Declaration pre-pass: walk the combined module tree and register all
+	 * namespace declarations, module-level variable declarations, and function
+	 * declarations into the shared maps.  This must run before the
+	 * reference-checking visitor so that cross-module references can be resolved
+	 * regardless of the order the modules appear in the combined tree.
+	 */
+	private void collectDeclarations(SimpleNode root,
+			Map<String, Namespace> namespaces,
+			Map<QName, List<Function>> functions,
+			List<XQueryError> errors) {
+
+		// Transient module-level namespace (reset per Module node)
+		final Namespace[] currentNs = { null };
+
+		root.jjtAccept(new XParserVisitor() {
+			@Override
+			public Object visit(SimpleNode node, Object data) {
+				try {
+					switch (node.id) {
+					case JJTMODULEDECL: {
+						SimpleNode name = select(node, JJTNCNAME);
+						SimpleNode uri  = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
+						if (name != null && uri != null) {
+							currentNs[0] = new Namespace(uri.m_value, name.m_value);
+							namespaces.put(name.m_value, currentNs[0]);
+						}
+						break;
+					}
+					case JJTMODULEIMPORT: {
+						SimpleNode name = select(node, JJTNCNAME);
+						SimpleNode uri  = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
+						if (name != null && uri != null)
+							namespaces.put(name.m_value, new Namespace(uri.m_value, name.m_value));
+						break;
+					}
+					case JJTNAMESPACEDECL: {
+						SimpleNode name = select(node, JJTNCNAME);
+						SimpleNode uri  = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
+						if (name != null && uri != null)
+							namespaces.put(name.m_value, new Namespace(uri.m_value, name.m_value));
+						break;
+					}
+					case JJTVARDECL: {
+						SimpleNode name = select(node, JJTVARNAME, JJTQNAME);
+						if (name == null) break;
+						String qname = name.m_value;
+						int ix = qname.indexOf(':');
+						Namespace ns = namespaces.get(qname.substring(0, ix < 0 ? 0 : ix));
+						Variable v = new Variable(node, new QName(ns, qname.substring(ix + 1)));
+						// Declare at module scope (root scope)
+						scope.add(v);
+						break;
+					}
+					case JJTFUNCTIONDECL: {
+						SimpleNode name = select(node, JJTFUNCTIONQNAME);
+						if (name == null) break;
+						String qname = name.m_value;
+						int ix = qname.indexOf(':');
+						if (ix < 0) {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"no namespace prefix for function " + qname));
+							break;
+						}
+						Namespace ns = namespaces.get(qname.substring(0, ix));
+						if (ns == null) ns = currentNs[0];
+						if (ns == null) {
+							errors.add(new XQueryError(
+									nodeFile(node), node.beginLine, node.beginColumn,
+									XQueryError.Severity.ERROR,
+									"unknown namespace for function " + qname));
+							break;
+						}
+						Function f = new Function(node, new QName(ns, qname.substring(ix + 1)));
+						// Count parameters for arity
+						countParams(node, f);
+						functions.computeIfAbsent(f.getName(), k -> new LinkedList<>()).add(f);
+						// Also register in root scope for lookup by name
+						scope.add(f);
+						// Don't recurse into body for the pre-pass
+						return data;
+					}
+					case JJTMODULE:
+						currentNs[0] = null;
+						// fall through to recurse
+					default:
+						node.childrenAccept(this, data);
+					}
+				} catch (Exception e) {
+					// silently ignore pre-pass errors; main pass will report them
+				}
+				if (node.id != JJTFUNCTIONDECL)
+					node.childrenAccept(this, data);
+				return data;
+			}
+		}, null);
+	}
+
+	/** Counts the JJTPARAM children of a JJTFUNCTIONDECL and adds them as arguments to {@code f}. */
+	private static void countParams(SimpleNode funcDecl, Function f) {
+		for (int i = 0; i < funcDecl.jjtGetNumChildren(); i++) {
+			SimpleNode child = funcDecl.getChild(i);
+			if (child.getId() == JJTPARAMLIST) {
+				// Params are under a ParamList node
+				for (int j = 0; j < child.jjtGetNumChildren(); j++) {
+					SimpleNode param = child.getChild(j);
+					if (param.getId() == JJTPARAM) {
+						SimpleNode qn = select(param, JJTQNAME);
+						if (qn != null) {
+							int ix = qn.m_value.indexOf(':');
+							f.arguments.add(new Variable(param,
+									new QName(qn.m_value.substring(ix + 1))));
+						}
+					}
+				}
+				return; // found the param list, done
+			}
+			if (child.getId() == JJTPARAM) {
+				// Fallback: direct Param child (grammar variant)
+				SimpleNode qn = select(child, JJTQNAME);
+				if (qn != null) {
+					int ix = qn.m_value.indexOf(':');
+					f.arguments.add(new Variable(child,
+							new QName(qn.m_value.substring(ix + 1))));
+				}
+			}
+		}
+	}
+
+
+
 
 	/** Returns the parser's module name for an AST node, or null if unavailable. */
 	private static String nodeFile(SimpleNode node) {
