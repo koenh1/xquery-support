@@ -327,6 +327,144 @@ public class ValidatorTest {
                 0, diags.size());
     }
 
+    // =========================================================================
+    // Optional parameter tests
+    // =========================================================================
+
+    @Test
+    public void testOptionalParam_calledWithMinArgs_noErrors() {
+        // util:greet has one required param and one optional param.
+        // Calling it with just the required arg must produce no arity error.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:greet("world")
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:greet($name as xs:string, [$greeting as xs:string]) as xs:string external;
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Optional param: calling with min args should produce no errors: " + diags,
+                0, diags.size());
+    }
+
+    @Test
+    public void testOptionalParam_calledWithMaxArgs_noErrors() {
+        // Calling with all args (including optional) must also succeed.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:greet("world", "Hi")
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:greet($name as xs:string, [$greeting as xs:string]) as xs:string external;
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertEquals("Optional param: calling with max args should produce no errors: " + diags,
+                0, diags.size());
+    }
+
+    @Test
+    public void testOptionalParam_tooFewArgs_isError() {
+        // Even with optional params, calling with fewer than minArity is an error.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:greet()
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:greet($name as xs:string, [$greeting as xs:string]) as xs:string external;
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("Should be an error when fewer than minArity args supplied",
+                hasError(diags, "too few arguments"));
+    }
+
+    @Test
+    public void testOptionalParam_tooManyArgs_isError() {
+        // Supplying more args than maxArity (total params) is always an error.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            import module namespace util = "http://example.com/util" at "util.xqy";
+            util:greet("world", "Hi", "extra")
+            """,
+
+            "util.xqy",
+            """
+            xquery version "1.0-ml";
+            module namespace util = "http://example.com/util";
+
+            declare function util:greet($name as xs:string, [$greeting as xs:string]) as xs:string external;
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("Should be an error when more than maxArity args supplied",
+                hasError(diags, "too many arguments"));
+    }
+
+    // =========================================================================
+    // Catalog function resolution tests
+    // =========================================================================
+
+@Test
+    public void testCatalogFunction_correctArity_noErrors() {
+        // fn:abs is declared in the catalog with exactly 1 required arg.
+        // Calling it correctly should produce no diagnostic.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            fn:abs(-5)
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertFalse("fn:abs/1 from catalog should not be reported as unresolved",
+                hasWarning(diags, "unresolved function fn:abs"));
+        assertEquals("fn:abs with correct arity should produce no errors: " + diags,
+                0, errors(diags));
+    }
+
+    @Test
+    public void testCatalogFunction_tooManyArgs_isError() {
+        // fn:abs takes exactly 1 arg; passing 2 should be an arity error.
+        Map<String, String> modules = Map.of(
+            "main.xqy",
+            """
+            xquery version "1.0-ml";
+            fn:abs(-5, "extra")
+            """
+        );
+        List<XQueryError> diags = validate(modules, "main.xqy");
+        assertTrue("fn:abs/2 should produce a too-many-arguments error",
+                hasError(diags, "too many arguments"));
+    }
+
     @Test
     public void testInMemoryResolver_relativeImportViaBareName() {
         // at-URI "lib/util.xqy" but resolver only has "util.xqy" key:

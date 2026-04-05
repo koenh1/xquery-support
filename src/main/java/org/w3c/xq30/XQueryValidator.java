@@ -82,6 +82,11 @@ public class XQueryValidator {
             tree.loadCatalog(catalogFile);
         }
 
+        // Load built-in function signatures from catalog XQY resources on the classpath.
+        // This must happen before user modules are processed so catalog functions
+        // are available for arity checking during resolve().
+        tree.loadCatalogResources();
+
         Set<String> visited = new LinkedHashSet<>();
         Queue<Work> work = new LinkedList<>();
         // Seed: entry file with empty base

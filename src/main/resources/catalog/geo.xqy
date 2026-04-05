@@ -1,0 +1,44 @@
+string 
+module namespace geo = "http://marklogic.com/geospatial";
+
+declare namespace cts="http://marklogic.com/cts";
+declare namespace map="http://marklogic.com/xdmp/map";
+declare namespace xs="http://www.w3.org/2001/XMLSchema";
+
+declare function geo:approx-center($arg1 as cts:region,[$arg2 as xs:string*]) as cts:point external;
+declare function geo:arc-intersection($arg1 as cts:point,$arg2 as cts:point,$arg3 as cts:point,$arg4 as cts:point,[$arg5 as xs:string*]) as cts:point external;
+declare function geo:bearing($arg1 as cts:point,$arg2 as cts:point,[$arg3 as xs:string*]) as xs:double external;
+declare function geo:bounding-boxes($arg1 as cts:region,[$arg2 as xs:string*]) as cts:box* external;
+declare function geo:box-intersects($arg1 as cts:box,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:circle-intersects($arg1 as cts:circle,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:circle-polygon($arg1 as cts:circle,$arg2 as xs:double,[$arg3 as xs:string*]) as cts:polygon external;
+declare function geo:complex-polygon-contains($arg1 as cts:complex-polygon,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:complex-polygon-intersects($arg1 as cts:complex-polygon,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:count-distinct-vertices($arg1 as cts:region,[$arg2 as xs:string*]) as xs:integer external;
+declare function geo:count-vertices($arg1 as cts:region) as xs:integer external;
+declare function geo:destination($arg1 as cts:point,$arg2 as xs:double,$arg3 as xs:double,[$arg4 as xs:string*]) as cts:point external;
+declare function geo:distance-convert($arg1 as xs:double,$arg2 as xs:string*,$arg3 as xs:string*) as xs:double external;
+declare function geo:distance($arg1 as cts:point,$arg2 as cts:point,[$arg3 as xs:string*]) as xs:double external;
+declare function geo:ellipse-polygon($arg1 as cts:point*,$arg2 as xs:double,$arg3 as xs:double,$arg4 as xs:double,$arg5 as xs:double,[$arg6 as xs:string*]) as cts:polygon external;
+declare function geo:geohash-decode-point($arg1 as xs:string) as cts:point external;
+declare function geo:geohash-decode($arg1 as xs:string) as cts:box external;
+declare function geo:geohash-encode($arg1 as cts:region,[$arg2 as xs:integer?],[$arg3 as xs:string*]) as xs:string* external;
+declare function geo:geohash-neighbors($arg1 as xs:string) as map:map external;
+declare function geo:geohash-precision-dimensions($arg1 as xs:integer) as xs:double* external;
+declare function geo:geohash-subhashes($arg1 as xs:string,[$arg2 as xs:string]) as xs:string* external;
+declare function geo:interior-point($arg1 as cts:region,[$arg2 as xs:string*]) as cts:point? external;
+declare function geo:parse-wkb($arg1 as binary()) as cts:region* external;
+declare function geo:parse-wkt($arg1 as xs:string*) as cts:region* external;
+declare function geo:polygon-contains($arg1 as cts:polygon,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:polygon-intersects($arg1 as cts:polygon,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:region-affine-transform($arg1 as cts:region,$arg2 as map:map*,[$arg3 as xs:string*]) as cts:region external;
+declare function geo:region-approximate($arg1 as cts:region,$arg2 as xs:double,[$arg3 as xs:string*]) as cts:region external;
+declare function geo:region-clean($arg1 as cts:region,[$arg2 as xs:string*]) as cts:region external;
+declare function geo:region-contains($arg1 as cts:region,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:region-intersects($arg1 as cts:region,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:boolean external;
+declare function geo:remove-duplicate-vertices($arg1 as cts:region,[$arg2 as xs:string*]) as cts:region external;
+declare function geo:shortest-distance($arg1 as cts:point,$arg2 as cts:region*,[$arg3 as xs:string*]) as xs:double external;
+declare function geo:to-wkb($arg1 as cts:region*) as binary() external;
+declare function geo:to-wkt($arg1 as cts:region*) as xs:string* external;
+declare function geo:validate-wkb($arg1 as binary()) as xs:boolean external;
+declare function geo:validate-wkt($arg1 as xs:string) as xs:boolean external;

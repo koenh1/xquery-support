@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
 import java.net.URI;
@@ -292,6 +293,13 @@ public class XParseTree {
 
 	private static class AnonymousFunction extends Scoped {
 		protected final List<Variable> arguments = new LinkedList<Variable>();
+		/**
+		 * Number of required (non-optional) parameters.  Calls must supply at
+		 * least {@code minArity} arguments and at most {@code arguments.size()}.
+		 * For regular user-defined functions all params are required, so
+		 * {@code minArity == arguments.size()}.
+		 */
+		protected int minArity = 0;
 
 		public AnonymousFunction(SimpleNode node) {
 			super(node);
@@ -308,6 +316,7 @@ public class XParseTree {
 					throw new IllegalArgumentException("duplicate argument "
 							+ v.getName());
 			arguments.add(v);
+			minArity++; // regular params via addArgument are always required
 		}
 	}
 
@@ -608,6 +617,37 @@ public class XParseTree {
 					new Namespace(e.getValue().toString(), e.getKey().toString()));
 	}
 
+	/**
+	 * Load catalog XQY files from the classpath (at {@code catalog/<prefix>.xqy})
+	 * for every namespace prefix registered in {@code defaultNamespaces}.
+	 *
+	 * <p>Each catalog file is parsed via {@link #parseModuleInto} and its
+	 * function declarations are registered into the shared tree so they are
+	 * available to {@link #resolve} for arity checking and unresolved-function
+	 * suppression.  Files that are missing or fail to parse are silently skipped.
+	 *
+	 * <p>This is called automatically during {@link XQueryValidator#validate}
+	 * before user modules are loaded.
+	 */
+	public void loadCatalogResources() {
+		ClassLoader cl = getClass().getClassLoader();
+		for (String prefix : defaultNamespaces.keySet()) {
+			String resourcePath = "catalog/" + prefix + ".xqy";
+			try (InputStream in = cl.getResourceAsStream(resourcePath)) {
+				if (in == null) continue;
+				String content = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+				try {
+					parseModuleInto("catalog:" + prefix, content);
+				} catch (ParseException e) {
+					System.err.println("warning: failed to parse catalog resource "
+							+ resourcePath + ": " + e.getMessage());
+				}
+			} catch (IOException e) {
+				System.err.println("warning: cannot read catalog resource "
+						+ resourcePath + ": " + e.getMessage());
+			}
+		}
+	}
 
 	/**
 	 * Walk the given root AST and resolve all variable references and function
@@ -781,43 +821,56 @@ public class XParseTree {
 									nodeFile(node), node.beginLine, node.beginColumn,
 									XQueryError.Severity.ERROR,
 									"unknown namespace prefix for function " + qname));
-							break;
-						}
-						{ // block to allow local FunctionCall fr
-							FunctionCall fr = new FunctionCall(node, new QName(ns, qname.substring(ix + 1)));
-							FunctionCall savedFc = currentFunctionCall;
-							currentFunctionCall = fr;
-							node.childrenAccept(this, data);
-							currentFunctionCall = savedFc;
-							List<Function> fff = functions.get(fr.getName());
-							Function fMatch = null;
-							if (fff != null)
-								for (Function x : fff)
-									if (x.arguments.size() == fr.arguments.size())
-										fMatch = x;
-							if (fMatch == null && fff != null) fMatch = fff.get(0);
-							if (fMatch == null) {
-								if (!defaultFunctions.contains(qname)
-										&& defaultNamespaces.get(fr.getName().namespace.prefix) == null) {
-									errors.add(new XQueryError(
-											nodeFile(node), node.beginLine, node.beginColumn,
-											XQueryError.Severity.WARNING,
-											"unresolved function " + qname));
+						} else {
+							{ // block to allow local FunctionCall fr
+								FunctionCall fr = new FunctionCall(node, new QName(ns, qname.substring(ix + 1)));
+								FunctionCall savedFc = currentFunctionCall;
+								currentFunctionCall = fr;
+								node.childrenAccept(this, data);
+								currentFunctionCall = savedFc;
+								int callArity = fr.arguments.size();
+								List<Function> fff = functions.get(fr.getName());
+								Function fMatch = null;
+								if (fff != null) {
+									// Prefer the overload whose arity range contains the call arity
+									for (Function x : fff) {
+										if (callArity >= x.minArity && callArity <= x.arguments.size()) {
+											fMatch = x;
+											break;
+										}
+									}
+									// Fallback: best-effort with first overload for error reporting
+									if (fMatch == null) fMatch = fff.get(0);
 								}
-							} else {
-								fr.setFunction(fMatch);
-								if (fMatch.arguments.size() > fr.arguments.size()) {
-									errors.add(new XQueryError(
-											nodeFile(node), node.beginLine, node.beginColumn,
-											XQueryError.Severity.ERROR,
-											"too few arguments for " + qname + ": expected "
-													+ fMatch.arguments.size() + " but got " + fr.arguments.size()));
-								} else if (fMatch.arguments.size() < fr.arguments.size()) {
-									errors.add(new XQueryError(
-											nodeFile(node), node.beginLine, node.beginColumn,
-											XQueryError.Severity.ERROR,
-											"too many arguments for " + qname + ": expected "
-													+ fMatch.arguments.size() + " but got " + fr.arguments.size()));
+								if (fMatch == null) {
+									if (!defaultFunctions.contains(qname)
+											&& defaultNamespaces.get(fr.getName().namespace.prefix) == null) {
+										errors.add(new XQueryError(
+												nodeFile(node), node.beginLine, node.beginColumn,
+												XQueryError.Severity.WARNING,
+												"unresolved function " + qname));
+									}
+								} else {
+									fr.setFunction(fMatch);
+									if (callArity < fMatch.minArity) {
+										String minStr = fMatch.minArity == fMatch.arguments.size()
+												? String.valueOf(fMatch.minArity)
+												: "at least " + fMatch.minArity;
+										errors.add(new XQueryError(
+												nodeFile(node), node.beginLine, node.beginColumn,
+												XQueryError.Severity.ERROR,
+												"too few arguments for " + qname + ": expected "
+														+ minStr + " but got " + callArity));
+									} else if (callArity > fMatch.arguments.size()) {
+										String maxStr = fMatch.minArity == fMatch.arguments.size()
+												? String.valueOf(fMatch.arguments.size())
+												: "at most " + fMatch.arguments.size();
+										errors.add(new XQueryError(
+												nodeFile(node), node.beginLine, node.beginColumn,
+												XQueryError.Severity.ERROR,
+												"too many arguments for " + qname + ": expected "
+														+ maxStr + " but got " + callArity));
+									}
 								}
 							}
 						}
@@ -959,38 +1012,53 @@ public class XParseTree {
 		}, null);
 	}
 
-	/** Counts the JJTPARAM children of a JJTFUNCTIONDECL and adds them as arguments to {@code f}. */
+	/** Counts the JJTPARAM children of a JJTFUNCTIONDECL and adds them as arguments to {@code f}.
+	 * Also sets {@code f.minArity} to the number of required (non-optional) parameters. */
 	private static void countParams(SimpleNode funcDecl, Function f) {
 		for (int i = 0; i < funcDecl.jjtGetNumChildren(); i++) {
 			SimpleNode child = funcDecl.getChild(i);
 			if (child.getId() == JJTPARAMLIST) {
 				// Params are under a ParamList node.
-				// Since grammar change, children are ParamOrOptionalParam wrappers.
+				// Children are ParamOrOptionalParam wrappers since grammar change.
 				for (int j = 0; j < child.jjtGetNumChildren(); j++) {
-					SimpleNode param = child.getChild(j);
-					// Unwrap ParamOrOptionalParam → Param or OptionalParam → Param
-					param = unwrapToParam(param);
+					SimpleNode wrapper = child.getChild(j);
+					boolean isOptional = isOptionalWrapper(wrapper);
+					SimpleNode param = unwrapToParam(wrapper);
 					if (param != null && param.getId() == JJTPARAM) {
 						SimpleNode qn = select(param, JJTQNAME);
 						if (qn != null) {
 							int ix = qn.m_value.indexOf(':');
 							f.arguments.add(new Variable(param,
 									new QName(qn.m_value.substring(ix + 1))));
+							if (!isOptional) f.minArity++;
 						}
 					}
 				}
 				return; // found the param list, done
 			}
 			if (child.getId() == JJTPARAM) {
-				// Fallback: direct Param child (grammar variant)
+				// Fallback: direct Param child (grammar variant) — always required
 				SimpleNode qn = select(child, JJTQNAME);
 				if (qn != null) {
 					int ix = qn.m_value.indexOf(':');
 					f.arguments.add(new Variable(child,
 							new QName(qn.m_value.substring(ix + 1))));
+					f.minArity++;
 				}
 			}
 		}
+	}
+
+	/**
+	 * Returns true if the given ParamOrOptionalParam wrapper node contains an
+	 * OptionalParam (i.e. the param was declared with the {@code [&#x24;p]} syntax).
+	 */
+	private static boolean isOptionalWrapper(SimpleNode node) {
+		if (node.getId() == JJTPARAMOROPTIONALPARAM && node.jjtGetNumChildren() > 0) {
+			return node.getChild(0).getId() == JJTOPTIONALPARAM;
+		}
+		if (node.getId() == JJTOPTIONALPARAM) return true;
+		return false;
 	}
 
 	/**

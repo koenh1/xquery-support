@@ -6,6 +6,7 @@ build/
 # IDE
 .idea/
 *.iml
+*.class
 .classpath
 .project
 .settings/

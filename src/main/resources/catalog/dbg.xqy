@@ -1,0 +1,30 @@
+module namespace dbg = "http://marklogic.com/xdmp/debug";
+
+declare namespace map="http://marklogic.com/xdmp/map";
+declare namespace xs="http://www.w3.org/2001/XMLSchema";
+
+declare function dbg:attach($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:attached([$arg1 as xs:unsignedLong]) as xs:unsignedLong* external;
+declare function dbg:break($arg1 as xs:unsignedLong,[$arg2 as xs:unsignedLong]) as empty-sequence() external;
+declare function dbg:breakpoints($arg1 as xs:unsignedLong) as xs:unsignedLong* external;
+declare function dbg:clear($arg1 as xs:unsignedLong,$arg2 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:connect($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:connected() as xs:unsignedLong* external;
+declare function dbg:continue($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:detach($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:disconnect($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:eval($arg1 as xs:string,[$arg2 as item()*],[$arg3 as (element()|map:map)?]) as xs:unsignedLong external;
+declare function dbg:expr($arg1 as xs:unsignedLong,$arg2 as xs:unsignedLong) as element() external;
+declare function dbg:finish($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:function($arg1 as xs:unsignedLong,$arg2 as xs:string,$arg3 as xs:QName) as xs:unsignedLong external;
+declare function dbg:invoke($arg1 as xs:string,[$arg2 as item()*],[$arg3 as (element()|map:map)?]) as xs:unsignedLong external;
+declare function dbg:line($arg1 as xs:unsignedLong,$arg2 as xs:string,$arg3 as xs:unsignedInt) as xs:unsignedLong* external;
+declare function dbg:next($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:out($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:stack($arg1 as xs:unsignedLong) as element() external;
+declare function dbg:status($arg1 as xs:unsignedLong*) as element()? external;
+declare function dbg:step($arg1 as xs:unsignedLong) as empty-sequence() external;
+declare function dbg:stop() as empty-sequence() external;
+declare function dbg:stopped([$arg1 as xs:unsignedLong]) as xs:unsignedLong* external;
+declare function dbg:value($arg1 as xs:unsignedLong,[$arg2 as xs:string]) as item()* external;
+declare function dbg:wait($arg1 as xs:unsignedLong*,$arg2 as xs:unsignedLong) as xs:unsignedLong? external;
