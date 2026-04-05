@@ -964,10 +964,13 @@ public class XParseTree {
 		for (int i = 0; i < funcDecl.jjtGetNumChildren(); i++) {
 			SimpleNode child = funcDecl.getChild(i);
 			if (child.getId() == JJTPARAMLIST) {
-				// Params are under a ParamList node
+				// Params are under a ParamList node.
+				// Since grammar change, children are ParamOrOptionalParam wrappers.
 				for (int j = 0; j < child.jjtGetNumChildren(); j++) {
 					SimpleNode param = child.getChild(j);
-					if (param.getId() == JJTPARAM) {
+					// Unwrap ParamOrOptionalParam → Param or OptionalParam → Param
+					param = unwrapToParam(param);
+					if (param != null && param.getId() == JJTPARAM) {
 						SimpleNode qn = select(param, JJTQNAME);
 						if (qn != null) {
 							int ix = qn.m_value.indexOf(':');
@@ -988,6 +991,25 @@ public class XParseTree {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Unwrap a ParamOrOptionalParam (or OptionalParam) node down to the
+	 * underlying Param node. Returns the node unchanged if it is already a
+	 * Param, or null if neither match.
+	 */
+	private static SimpleNode unwrapToParam(SimpleNode node) {
+		if (node.getId() == JJTPARAM) return node;
+		// ParamOrOptionalParam → Param or OptionalParam
+		if (node.getId() == JJTPARAMOROPTIONALPARAM && node.jjtGetNumChildren() > 0) {
+			return unwrapToParam(node.getChild(0));
+		}
+		// OptionalParam → Param
+		if (node.getId() == JJTOPTIONALPARAM && node.jjtGetNumChildren() > 0) {
+			SimpleNode inner = node.getChild(0);
+			if (inner.getId() == JJTPARAM) return inner;
+		}
+		return null;
 	}
 
 

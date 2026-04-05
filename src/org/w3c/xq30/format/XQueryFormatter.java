@@ -611,6 +611,18 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
+            // ParamOrOptionalParam is a transparent wrapper — delegate to the single child.
+            case XParserTreeConstants.JJTPARAMOROPTIONALPARAM:
+                node.getChild(0).jjtAccept(this, data);
+                return data;
+
+            // OptionalParam: [$param as Type] — MarkLogic optional-argument syntax.
+            case XParserTreeConstants.JJTOPTIONALPARAM:
+                append("[");
+                node.getChild(0).jjtAccept(this, data); // the Param inside
+                append("]");
+                return data;
+
             case XParserTreeConstants.JJTPARAM:
                 append("$");
                 node.getChild(0).jjtAccept(this, data);
@@ -1263,10 +1275,14 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
 
                 for (int i = 1; i < node.jjtGetNumChildren(); i++) {
-                    if (node.getChild(i).getId() == XParserTreeConstants.JJTSEQUENCETYPE) {
+                    SimpleNode fdChild = node.getChild(i);
+                    int fdId = fdChild.getId();
+                    if (fdId == XParserTreeConstants.JJTSEQUENCETYPE) {
                         append(" as ");
+                    } else if (fdId == XParserTreeConstants.JJTEXTERNAL) {
+                        append(" "); // space before 'external'
                     }
-                    node.getChild(i).jjtAccept(this, data);
+                    fdChild.jjtAccept(this, data);
                 }
                 return data;
 
