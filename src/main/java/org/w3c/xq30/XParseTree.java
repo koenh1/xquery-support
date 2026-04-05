@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
+import javax.management.RuntimeErrorException;
+import javax.print.attribute.standard.Severity;
+
 import org.w3c.xq30.format.XQueryFormatter;
 
 import java.util.Properties;
@@ -296,6 +299,25 @@ public class XParseTree {
 		@Override
 		public String toString() {
 			return "Function " + name + "(" + arguments + ")";
+		}
+
+		/**
+		 * Two Function objects are equal when they have the same qualified name
+		 * and the same arity (arguments.size()). This allows the HashSet in
+		 * collectDeclarations to detect same-name/same-arity duplicates while
+		 * still permitting overloads with different arities to coexist.
+		 */
+		@Override
+		public boolean equals(Object obj) {
+			if (this == obj) return true;
+			if (!(obj instanceof Function)) return false;
+			Function other = (Function) obj;
+			return name.equals(other.name) && arguments.size() == other.arguments.size();
+		}
+
+		@Override
+		public int hashCode() {
+			return name.hashCode() * 31 + arguments.size();
 		}
 
 	}
@@ -967,7 +989,12 @@ public class XParseTree {
 							Function f = new Function(node, new QName(ns, qname.substring(ix + 1)));
 							// Count parameters for arity
 							countParams(node, f);
-							functions.computeIfAbsent(f.getName(), k -> new HashSet<>()).add(f);
+							if (!functions.computeIfAbsent(f.getName(), k -> new HashSet<>()).add(f)) {
+								errors.add(new XQueryError(
+										nodeFile(node), node.beginLine, node.beginColumn,
+										XQueryError.Severity.ERROR,
+										"duplicate function declaration " + qname));
+							}
 							// Also register in root scope for lookup by name
 							scope.add(f);
 							// Don't recurse into body for the pre-pass
@@ -980,10 +1007,9 @@ public class XParseTree {
 							node.childrenAccept(this, data);
 					}
 				} catch (Exception e) {
+					e.printStackTrace();
 					// silently ignore pre-pass errors; main pass will report them
 				}
-				if (node.id != JJTFUNCTIONDECL)
-					node.childrenAccept(this, data);
 				return data;
 			}
 		}, null);

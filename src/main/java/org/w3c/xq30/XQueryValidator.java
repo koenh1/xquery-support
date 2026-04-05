@@ -115,7 +115,7 @@ public class XQueryValidator {
                 continue;
             }
             if (source == null) {
-                if (w.href == entryUri)
+                if (w.href.equals(entryUri))
                     throw new RuntimeException("Cannot resolve entry module '" + w.href + "'");
                 continue; // module unavailable – catalog must cover it
             }
@@ -211,15 +211,18 @@ public class XQueryValidator {
         @Override
         public Source resolve(String href, String base) throws TransformerException {
             Path resolved;
-            if (href.startsWith("/")) {
-                // Absolute within the module root
-                resolved = moduleRoot.resolve(href.substring(1));
-            } else if (base != null && !base.isEmpty()) {
-                // Relative to the importing file's directory
-                Path baseDir = Path.of(base).getParent();
-                resolved = (baseDir != null) ? baseDir.resolve(href) : Path.of(href);
+            if (base != null && !base.isEmpty()) {
+                // Resolving an import: href came from an "at" clause
+                if (href.startsWith("/")) {
+                    // Leading slash means relative to the module root (MarkLogic convention)
+                    resolved = moduleRoot.resolve(href.substring(1));
+                } else {
+                    // Relative to the importing file's directory
+                    Path baseDir = Path.of(base).getParent();
+                    resolved = (baseDir != null) ? baseDir.resolve(href) : Path.of(href);
+                }
             } else {
-                // Entry file: treat href as absolute path
+                // Entry file (base is empty): href is always an absolute OS path
                 resolved = Path.of(href);
             }
             resolved = resolved.toAbsolutePath().normalize();

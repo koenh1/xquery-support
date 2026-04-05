@@ -480,4 +480,13 @@ public class ValidatorTest {
         assertEquals("xdmp:save('x',text{'x'}) should produce no errors: " + diags5,
                 0, diags5.size());
     }
+
+    @Test
+    public void testDuplicateFunctionDeclaration() {
+        List<XQueryError> diags = validate(
+                Map.of("main.xqy", "declare function local:foo() {()}; declare function local:foo() {()};0"),
+                "main.xqy");
+        assertEquals("Duplicate function declaration should produce an error: " + diags,
+                1, diags.size());
+    }
 }
