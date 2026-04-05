@@ -13,12 +13,16 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
-
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+
+import org.w3c.xq30.format.XQueryFormatter;
+
 import java.util.Properties;
+import java.util.Set;
 
 public class XParseTree {
 
@@ -101,6 +105,17 @@ public class XParseTree {
 
 	private static class Scoped {
 		private final SimpleNode node;
+
+		public int hashCode() {
+			return node.id;
+		}
+
+		public boolean equals(Object o) {
+			if (o instanceof Scoped) {
+				return ((Scoped) o).node.id == node.id;
+			}
+			return false;
+		}
 
 		public SimpleNode getNode() {
 			return node;
@@ -619,7 +634,7 @@ public class XParseTree {
 		namespaces.putAll(defaultNamespaces);
 
 		final List<XQueryError> errors = new ArrayList<>();
-		final Map<QName, List<Function>> functions = new HashMap<>();
+		final Map<QName, Set<Function>> functions = new HashMap<>();
 
 		// ── Pass 1: collect all namespace decls, module-level vars and function decls
 		// ──
@@ -787,7 +802,7 @@ public class XParseTree {
 									node.childrenAccept(this, data);
 									currentFunctionCall = savedFc;
 									int callArity = fr.arguments.size();
-									List<Function> fff = functions.get(fr.getName());
+									Set<Function> fff = functions.get(fr.getName());
 									Function fMatch = null;
 									if (fff != null) {
 										// Prefer the overload whose arity range contains the call arity
@@ -799,7 +814,7 @@ public class XParseTree {
 										}
 										// Fallback: best-effort with first overload for error reporting
 										if (fMatch == null)
-											fMatch = fff.get(0);
+											fMatch = fff.iterator().next();
 									}
 									if (fMatch == null) {
 										String prefix = fr.getName().namespace.prefix;
@@ -880,7 +895,7 @@ public class XParseTree {
 	 */
 	private void collectDeclarations(SimpleNode root,
 			Map<String, Namespace> namespaces,
-			Map<QName, List<Function>> functions,
+			Map<QName, Set<Function>> functions,
 			List<XQueryError> errors) {
 
 		// Transient module-level namespace (reset per Module node)
@@ -952,7 +967,7 @@ public class XParseTree {
 							Function f = new Function(node, new QName(ns, qname.substring(ix + 1)));
 							// Count parameters for arity
 							countParams(node, f);
-							functions.computeIfAbsent(f.getName(), k -> new LinkedList<>()).add(f);
+							functions.computeIfAbsent(f.getName(), k -> new HashSet<>()).add(f);
 							// Also register in root scope for lookup by name
 							scope.add(f);
 							// Don't recurse into body for the pre-pass

@@ -25,11 +25,12 @@ public class SimpleNode implements Node {
     protected final int id;
 
     public int getId() {
-		return id;
-	}
+        return id;
+    }
 
-	protected XParser parser;
-    
+    protected XParser parser;
+    public boolean resolved;
+
     public int beginLine, beginColumn, endLine, endColumn;
 
     public SimpleNode(int i) {
@@ -69,9 +70,9 @@ public class SimpleNode implements Node {
             if (m_value.indexOf(':') >= 0)
                 throw new TokenMgrError(
                         "Parse Error: NCName can not contain ':'!", TokenMgrError.LEXICAL_ERROR);
-	    	// The TokenMgrError should perhaps more properly be a ParseException,
-		// but that would require the method to declare it in its 'throws' clause,
-		// which would violate the Node interface that this class must implement.
+            // The TokenMgrError should perhaps more properly be a ParseException,
+            // but that would require the method to declare it in its 'throws' clause,
+            // which would violate the Node interface that this class must implement.
             return;
         }
         // Don't expose the functionQName as a child of a QName!
@@ -111,8 +112,9 @@ public class SimpleNode implements Node {
     public Object childrenAccept(XParserVisitor visitor, Object data) {
         if (children != null) {
             for (int i = 0; i < children.length; ++i) {
-                Object x=children[i].jjtAccept(visitor, data);
-                if (x!=null&&data==null) data=x;
+                Object x = children[i].jjtAccept(visitor, data);
+                if (x != null && data == null)
+                    data = x;
             }
         }
         return data;
@@ -126,7 +128,7 @@ public class SimpleNode implements Node {
      */
 
     public String toString() {
-        return XParserTreeConstants.jjtNodeName[id];
+        return id >= 0 ? XParserTreeConstants.jjtNodeName[id] : "null";
     }
 
     public String toString(String prefix) {
@@ -145,7 +147,7 @@ public class SimpleNode implements Node {
     public void dump(String prefix, java.io.PrintStream ps) {
         ps.print(toString(prefix));
         printValue(ps);
-        ps.print(" ["+(beginLine+1)+":"+beginColumn+" - "+endLine+":"+endColumn+"]");
+        ps.print(" [" + (beginLine + 1) + ":" + beginColumn + " - " + endLine + ":" + endColumn + "]");
         ps.println();
         if (children != null) {
             for (int i = 0; i < children.length; ++i) {
@@ -160,11 +162,11 @@ public class SimpleNode implements Node {
     // Manually inserted code begins here
 
     public SimpleNode getChild(int i) {
-        return (SimpleNode)children[i];
+        return (SimpleNode) children[i];
     }
 
     public SimpleNode getParent() {
-	return (SimpleNode)parent;
+        return (SimpleNode) parent;
     }
 
     protected String m_value;
@@ -201,4 +203,3 @@ public class SimpleNode implements Node {
     }
 
 }
-

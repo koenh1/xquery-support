@@ -24,20 +24,22 @@ import javax.xml.transform.stream.StreamSource;
 /**
  * Validates an XQuery file by:
  * <ol>
- *   <li>Parsing the entry file via the configured {@link URIResolver}</li>
- *   <li>Resolving and parsing all transitively imported modules</li>
- *   <li>Running {@link XParseTree#resolve} to detect undeclared variables and
- *       unresolved function calls</li>
+ * <li>Parsing the entry file via the configured {@link URIResolver}</li>
+ * <li>Resolving and parsing all transitively imported modules</li>
+ * <li>Running {@link XParseTree#resolve} to detect undeclared variables and
+ * unresolved function calls</li>
  * </ol>
  *
  * <h3>Module resolution</h3>
  * The pluggable {@link URIResolver} (see {@link #getResolver()}) handles all
- * module loading.  The built-in {@link FileSystemURIResolver} applies the
+ * module loading. The built-in {@link FileSystemURIResolver} applies the
  * following rules:
  * <ul>
- *   <li>If the {@code at} URI starts with {@code /}: resolved relative to the
- *       configured <em>module root</em> directory (the leading {@code /} is stripped).</li>
- *   <li>Otherwise: resolved relative to the {@code systemId} of the importing module.</li>
+ * <li>If the {@code at} URI starts with {@code /}: resolved relative to the
+ * configured <em>module root</em> directory (the leading {@code /} is
+ * stripped).</li>
+ * <li>Otherwise: resolved relative to the {@code systemId} of the importing
+ * module.</li>
  * </ul>
  * If the resolver returns {@code null} the import is silently skipped (the
  * imported namespace prefix should appear in the catalog so that its function
@@ -57,7 +59,9 @@ public class XQueryValidator {
     }
 
     /** Returns the resolver used by this validator. */
-    public URIResolver getResolver() { return resolver; }
+    public URIResolver getResolver() {
+        return resolver;
+    }
 
     // =========================================================================
     // Main entry points
@@ -66,11 +70,13 @@ public class XQueryValidator {
     /**
      * Validate starting from the given entry URI.
      *
-     * <p>The entry URI is passed to the resolver with an empty base URI.  For
+     * <p>
+     * The entry URI is passed to the resolver with an empty base URI. For
      * the default {@link FileSystemURIResolver} this can be an absolute path
      * string such as {@code "/home/user/project/main.xqy"}.
      *
-     * @param entryUri    logical URI of the file to validate (passed as {@code href}
+     * @param entryUri    logical URI of the file to validate (passed as
+     *                    {@code href}
      *                    to the resolver with an empty base)
      * @param catalogFile optional extra {@code prefix=uri} properties file for
      *                    additional known namespaces; may be {@code null}
@@ -82,7 +88,8 @@ public class XQueryValidator {
             tree.loadCatalog(catalogFile);
         }
 
-        // Load built-in function signatures from catalog XQY resources on the classpath.
+        // Load built-in function signatures from catalog XQY resources on the
+        // classpath.
         // This must happen before user modules are processed so catalog functions
         // are available for arity checking during resolve().
         tree.loadCatalogResources();
@@ -107,11 +114,16 @@ public class XQueryValidator {
                         "cannot resolve module '" + w.href + "': " + e.getMessage()));
                 continue;
             }
-            if (source == null) continue; // module unavailable – catalog must cover it
+            if (source == null) {
+                if (w.href == entryUri)
+                    throw new RuntimeException("Cannot resolve entry module '" + w.href + "'");
+                continue; // module unavailable – catalog must cover it
+            }
 
             // Use systemId as the canonical module name (for de-dup and diagnostics)
             String moduleName = source.getSystemId() != null ? source.getSystemId() : w.href;
-            if (!visited.add(moduleName)) continue;
+            if (!visited.add(moduleName))
+                continue;
 
             // Read content
             String content;
@@ -155,14 +167,16 @@ public class XQueryValidator {
     /**
      * Validate a file on the filesystem.
      *
-     * <p>Equivalent to:
+     * <p>
+     * Equivalent to:
+     * 
      * <pre>
-     *   new XQueryValidator(new FileSystemURIResolver(moduleRoot))
-     *       .validate(entryFile.toAbsolutePath().toString(), catalogFile)
+     * new XQueryValidator(new FileSystemURIResolver(moduleRoot))
+     *         .validate(entryFile.toAbsolutePath().toString(), catalogFile)
      * </pre>
      *
-     * @param entryFile  file to validate
-     * @param moduleRoot root against which absolute {@code at} URIs are resolved
+     * @param entryFile   file to validate
+     * @param moduleRoot  root against which absolute {@code at} URIs are resolved
      * @param catalogFile optional extra catalog; may be {@code null}
      */
     public static List<XQueryError> validate(Path entryFile, Path moduleRoot,
@@ -179,10 +193,10 @@ public class XQueryValidator {
      * Default {@link URIResolver} that loads modules from the filesystem.
      *
      * <ul>
-     *   <li>{@code href} starts with {@code /}: resolved against {@code moduleRoot}
-     *       (the leading slash is stripped)</li>
-     *   <li>Otherwise: resolved relative to the directory portion of {@code base}.
-     *       If {@code base} is empty the href is treated as an absolute path.</li>
+     * <li>{@code href} starts with {@code /}: resolved against {@code moduleRoot}
+     * (the leading slash is stripped)</li>
+     * <li>Otherwise: resolved relative to the directory portion of {@code base}.
+     * If {@code base} is empty the href is treated as an absolute path.</li>
      * </ul>
      * Returns {@code null} when the resolved file does not exist.
      */
@@ -209,7 +223,8 @@ public class XQueryValidator {
                 resolved = Path.of(href);
             }
             resolved = resolved.toAbsolutePath().normalize();
-            if (!Files.exists(resolved)) return null;
+            if (!Files.exists(resolved))
+                return null;
             StreamSource ss = new StreamSource(resolved.toFile());
             ss.setSystemId(resolved.toString());
             return ss;
@@ -220,16 +235,18 @@ public class XQueryValidator {
     // Internal helpers
     // =========================================================================
 
-    private record Work(String href, String base) {}
+    private record Work(String href, String base) {
+    }
 
     /**
-     * Read the content of a {@link Source}.  Priority:
+     * Read the content of a {@link Source}. Priority:
      * Reader > InputStream > systemId (file path).
      */
     private static String readSource(Source source) throws IOException {
         if (source instanceof StreamSource ss) {
             Reader r = ss.getReader();
-            if (r != null) return readAll(r);
+            if (r != null)
+                return readAll(r);
             if (ss.getInputStream() != null)
                 return readAll(new InputStreamReader(ss.getInputStream()));
             if (ss.getSystemId() != null)
@@ -242,7 +259,8 @@ public class XQueryValidator {
         try (BufferedReader br = new BufferedReader(r)) {
             StringBuilder sb = new StringBuilder();
             String line;
-            while ((line = br.readLine()) != null) sb.append(line).append('\n');
+            while ((line = br.readLine()) != null)
+                sb.append(line).append('\n');
             return sb.toString();
         }
     }
@@ -258,7 +276,8 @@ public class XQueryValidator {
     }
 
     private static void collectAtUris(SimpleNode node, List<String> result) {
-        if (node == null) return;
+        if (node == null)
+            return;
         if (node.getId() == JJTMODULEIMPORT) {
             int uriCount = 0;
             for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -267,7 +286,8 @@ public class XQueryValidator {
                     uriCount++;
                     if (uriCount >= 2) { // 1st = namespace URI, 2nd+ = at-URIs
                         SimpleNode str = child.jjtGetNumChildren() > 0
-                                ? child.getChild(0) : null;
+                                ? child.getChild(0)
+                                : null;
                         String raw = str != null ? str.getValue()
                                 : child.getValue();
                         if (raw != null && raw.length() >= 2) {
@@ -286,7 +306,8 @@ public class XQueryValidator {
      * Convenience {@link URIResolver} backed by an in-memory map.
      * Useful for unit tests.
      *
-     * <p>Resolution: the {@code href} is used directly as a map key.  If
+     * <p>
+     * Resolution: the {@code href} is used directly as a map key. If
      * {@code href} ends with a path segment (everything after the last {@code /})
      * and the full href is not found, the bare filename is also tried so that
      * relative imports from nested directories work with flat maps.
@@ -305,9 +326,11 @@ public class XQueryValidator {
             if (content == null) {
                 // Try bare filename for relative imports like "lib/util.xqy" → "util.xqy"
                 int slash = href.lastIndexOf('/');
-                if (slash >= 0) content = modules.get(href.substring(slash + 1));
+                if (slash >= 0)
+                    content = modules.get(href.substring(slash + 1));
             }
-            if (content == null) return null;
+            if (content == null)
+                return null;
             StreamSource ss = new StreamSource(new StringReader(content));
             ss.setSystemId(href);
             return ss;

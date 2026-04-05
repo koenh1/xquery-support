@@ -1,4 +1,3 @@
-string 
 module namespace sem = "http://marklogic.com/semantics";
 
 declare namespace cts="http://marklogic.com/cts";
@@ -11,15 +10,15 @@ declare function sem:blank($arg1 as xs:anyAtomicType?) as sem:blank? external;
 declare function sem:bloom-join($arg1 as sem:query,$arg2 as sem:query) as sem:query external;
 declare function sem:bnode([$arg1 as xs:anyAtomicType]) as sem:blank external;
 declare function sem:coalesce($arg1 as item()*,$arg2 as item()*) as item()* external;
-declare function sem:create-graph-document($arg1 as sem:iri,$arg2 as (element()|map:map)*) as empty-sequence() external;
+declare function sem:create-graph-document($arg1 as sem:iri,$arg2 as item()*) as empty-sequence() external;
 declare function sem:datatype($arg1 as xs:anyAtomicType) as sem:iri external;
 declare function sem:debug-print($arg1 as sem:query) as xs:string external;
 declare function sem:default-graph-iri() as sem:iri external;
 declare function sem:execute($arg1 as sem:query,[$arg2 as map:map?],[$arg3 as xs:string*],[$arg4 as sem:store*]) as map:map* external;
-declare function sem:graph-add-permissions($arg1 as sem:iri,$arg2 as (element()|map:map)*) as empty-sequence() external;
-declare function sem:graph-get-permissions($arg1 as sem:iri,[$arg2 as xs:string]) as (element()|map:map)* external;
-declare function sem:graph-remove-permissions($arg1 as sem:iri,$arg2 as (element()|map:map)*) as empty-sequence() external;
-declare function sem:graph-set-permissions($arg1 as sem:iri,$arg2 as (element()|map:map)*) as empty-sequence() external;
+declare function sem:graph-add-permissions($arg1 as sem:iri,$arg2 as item()*) as empty-sequence() external;
+declare function sem:graph-get-permissions($arg1 as sem:iri,[$arg2 as xs:string]) as item()* external;
+declare function sem:graph-remove-permissions($arg1 as sem:iri,$arg2 as item()*) as empty-sequence() external;
+declare function sem:graph-set-permissions($arg1 as sem:iri,$arg2 as item()*) as empty-sequence() external;
 declare function sem:has-graph-permission($arg1 as sem:iri,$arg2 as xs:string) as xs:boolean external;
 declare function sem:hash-join($arg1 as sem:query,$arg2 as sem:query) as sem:query external;
 declare function sem:if($arg1 as xs:boolean,$arg2 as item()*,$arg3 as item()*) as item()* external;
@@ -61,7 +60,7 @@ declare function sem:sameTerm($arg1 as xs:anyAtomicType,$arg2 as xs:anyAtomicTyp
 declare function sem:scatter-join($arg1 as sem:query,$arg2 as sem:query) as sem:query external;
 declare function sem:sparql-query-type($arg1 as xs:string) as xs:string external;
 declare function sem:sparql-triples($arg1 as xs:string,$arg2 as sem:triple*,[$arg3 as map:map?],[$arg4 as xs:string*]) as item()* external;
-declare function sem:sparql-update($arg1 as xs:string,[$arg2 as map:map?],[$arg3 as xs:string*],[$arg4 as sem:store*],[$arg5 as (element()|map:map)*]) as empty-sequence() external;
+declare function sem:sparql-update($arg1 as xs:string,[$arg2 as map:map?],[$arg3 as xs:string*],[$arg4 as sem:store*],[$arg5 as (item())*]) as empty-sequence() external;
 declare function sem:sparql($arg1 as xs:string,[$arg2 as map:map?],[$arg3 as xs:string*],[$arg4 as sem:store*],[$arg5 as xs:unsignedLong*]) as item()* external;
 declare function sem:store([$arg1 as xs:string*],[$arg2 as cts:query?]) as sem:store external;
 declare function sem:string-quoted($arg1 as xs:string) as xs:string external;
