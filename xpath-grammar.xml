@@ -583,11 +583,27 @@ VersionDecl ::= "xquery" (("encoding" StringLiteral) | ("version" StringLiteral
   </g:production>
 
   <g:production name="ParamList" if="xcore xpath30 xquery10 xquery30">
-    <g:ref name="Param"/>
+    <g:ref name="ParamOrOptionalParam" node-type="void"/>
     <g:zeroOrMore name="ParamListTail">
       <g:string>,</g:string>
-      <g:ref name="Param"/>
+      <g:ref name="ParamOrOptionalParam" node-type="void"/>
     </g:zeroOrMore>
+  </g:production>
+
+  <!-- ParamOrOptionalParam: either a plain Param or an optional [$param] param.
+       The optional-param syntax is a MarkLogic extension used in catalog files
+       to indicate that a function argument may be omitted by the caller. -->
+  <g:production name="ParamOrOptionalParam" if="xcore xpath30 xquery10 xquery30" node-type="void">
+    <g:choice>
+      <g:ref name="OptionalParam" lookahead="1"/>
+      <g:ref name="Param"/>
+    </g:choice>
+  </g:production>
+
+  <g:production name="OptionalParam" if="xcore xpath30 xquery10 xquery30">
+    <g:string>[</g:string>
+    <g:ref name="Param"/>
+    <g:string>]</g:string>
   </g:production>
 
   <g:production name="Param" if="xcore xpath30 xquery10 xquery30">
