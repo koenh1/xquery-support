@@ -14,7 +14,17 @@ import static org.junit.Assert.*;
 
 public class FormatterApprovalTest {
 
-    private static final Path FIXTURES_DIR = Path.of("test/xquery/fixtures");
+    private static final Path FIXTURES_DIR = fixturesDir();
+
+    private static Path fixturesDir() {
+        try {
+            var url = FormatterApprovalTest.class.getClassLoader()
+                    .getResource("xquery/fixtures");
+            if (url != null) return Path.of(url.toURI());
+        } catch (Exception e) { /* fall through */ }
+        // Fallback for IDE runs where resources are served from src/test/resources
+        return Path.of("src/test/resources/xquery/fixtures");
+    }
 
     @Test
     public void testModuleWithFunctions() throws Exception {

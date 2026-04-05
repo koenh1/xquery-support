@@ -35,7 +35,7 @@ tasks.register('extractGrammar') {
     description = 'Extract grammar subset from xpath-grammar.xml using strip.xsl'
 
     def grammarFile = file('xpath-grammar.xml')
-    def stripXsl = file('src/strip.xsl')
+    def stripXsl = file('src/main/xsl/strip.xsl')
     def outputFile = layout.buildDirectory.file('generated-src/grammar.xml')
 
     inputs.files grammarFile, stripXsl
@@ -67,8 +67,8 @@ tasks.register('generateJjtFile') {
     dependsOn 'extractGrammar'
 
     def grammarXml = layout.buildDirectory.file('generated-src/grammar.xml')
-    def jjtreeXsl = file('src/jjtree.xsl')
-    def javaccXsl = file('src/javacc.xsl')
+    def jjtreeXsl = file('src/main/xsl/jjtree.xsl')
+    def javaccXsl = file('src/main/xsl/javacc.xsl')
     def outputFile = generatedSrcDir.map { it.file('org/w3c/xq30/xpath-grammar.jjt') }
 
     inputs.files grammarXml, jjtreeXsl, javaccXsl
@@ -146,7 +146,7 @@ tasks.register('overlayHandWritten', Copy) {
     description = 'Override JJTree-generated SimpleNode.java with hand-written version'
     dependsOn 'runJavacc'
 
-    from('src/org/w3c/xq30') {
+    from('src/main/java/org/w3c/xq30') {
         include 'SimpleNode.java'
     }
     into generatedSrcDir.map { it.dir('org/w3c/xq30') }
@@ -155,34 +155,27 @@ tasks.register('overlayHandWritten', Copy) {
 sourceSets {
     main {
         java {
-            // Hand-written source files from src/
-            srcDir 'src'
+            // Hand-written source files
+            srcDir 'src/main/java'
 
             // Generated source files from the code generation pipeline
             srcDir generatedSrcDir
 
-            // Only include .java files (src/ also contains .xsl, .xml, .txt etc.)
-            include '**/*.java'
-
-            // Exclude the hand-written SimpleNode.java from src/org/w3c/xq30/
-            // because the overlayHandWritten task copies it into the generated dir
+            // Exclude the hand-written SimpleNode.java from src/main/java because
+            // overlayHandWritten copies it into the generated dir
             // (preventing duplicate class errors)
             exclude { FileTreeElement e ->
-                // Only exclude files from the src/ directory that would clash
-                // with generated files in the generated-src directory
-                def srcXq30 = file('src/org/w3c/xq30').absolutePath
+                def srcXq30 = file('src/main/java/org/w3c/xq30').absolutePath
                 e.file.absolutePath.startsWith(srcXq30) && e.name == 'SimpleNode.java'
             }
         }
-        resources {
-            srcDir 'src'
-            include '**/*.properties'
-        }
+        // src/main/resources is picked up automatically by the java plugin convention
     }
     test {
         java {
-            srcDirs = ['test']
+            srcDirs = ['src/test/java']
         }
+        // src/test/resources is picked up automatically by the java plugin convention
     }
 }
 
