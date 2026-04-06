@@ -168,13 +168,15 @@ public class XParseTree {
 
 		@Override
 		public int hashCode() {
-			return uri.hashCode();
+			return uri == null ? 0 : uri.hashCode();
 		}
 
 		@Override
 		public boolean equals(Object obj) {
-			return obj.getClass() == getClass()
-					&& ((Namespace) obj).uri.equals(uri);
+			if (!(obj instanceof Namespace)) return false;
+			Namespace other = (Namespace) obj;
+			if (uri == null) return other.uri == null;
+			return uri.equals(other.uri);
 		}
 
 		public String toString(String localName) {
@@ -189,7 +191,7 @@ public class XParseTree {
 		private final String localName;
 
 		public QName(Namespace namespace, String localName) {
-			this.namespace = namespace;
+			this.namespace = namespace != null ? namespace : Namespace.NULL;
 			this.localName = localName;
 		}
 
@@ -213,20 +215,18 @@ public class XParseTree {
 
 		@Override
 		public int hashCode() {
-			return namespace.hashCode() * 31 + localName.hashCode();
+			return (namespace == null ? 0 : namespace.hashCode()) * 31 + localName.hashCode();
 		}
 
 		@Override
 		public boolean equals(Object obj) {
-			if (this == obj)
-				return true;
-			if (obj == null)
-				return false;
-			if (getClass() != obj.getClass())
-				return false;
+			if (this == obj) return true;
+			if (obj == null) return false;
+			if (getClass() != obj.getClass()) return false;
 			QName other = (QName) obj;
-			return localName.equals(other.localName)
-					&& namespace.equals(other.namespace);
+			if (!localName.equals(other.localName)) return false;
+			if (namespace == null) return other.namespace == null;
+			return namespace.equals(other.namespace);
 		}
 
 	}
@@ -832,11 +832,35 @@ public class XParseTree {
 									if (posName != null) {
 										String posQname = posName.m_value;
 										int posIx = posQname.indexOf(':');
+										Namespace posNs = namespaces.getOrDefault(
+												posQname.substring(0, posIx < 0 ? 0 : posIx),
+												Namespace.NULL);
 										Variable posV = new Variable(posVar, new QName(
-												namespaces.get(posQname.substring(0, posIx < 0 ? 0 : posIx)),
-												posQname.substring(posIx + 1)));
+												posNs, posQname.substring(posIx + 1)));
 										declare(posVar, posV, JJTFLWOREXPR11);
 									}
+								}
+							}
+							node.childrenAccept(this, data);
+							break;
+						case JJTQUANTIFIEDEXPR:
+							// "some $x in E satisfies F" / "every $x in E satisfies F"
+							// Each VarName child that immediately follows "some"/"every"
+							// or a comma is a quantifier-bound variable — register it
+							// in scope so the satisfies expression can reference it.
+							for (int qi = 0; qi < node.jjtGetNumChildren(); qi++) {
+								SimpleNode qchild = node.getChild(qi);
+								if (qchild.getId() == JJTVARNAME) {
+									// VarName → EQName (JJTQNAME child) holds m_value
+									SimpleNode qnameNode = select(qchild, JJTQNAME);
+									String vqname = qnameNode != null ? qnameNode.m_value : qchild.m_value;
+									if (vqname == null) continue;
+									int vix = vqname.indexOf(':');
+									Namespace vns = (vix < 0) ? Namespace.NULL
+											: namespaces.getOrDefault(vqname.substring(0, vix), Namespace.NULL);
+									Variable qv = new Variable(qchild,
+											new QName(vns, vqname.substring(vix + 1)));
+									declare(qchild, qv, JJTQUANTIFIEDEXPR);
 								}
 							}
 							node.childrenAccept(this, data);
@@ -876,7 +900,9 @@ public class XParseTree {
 									&& !in(node, JJTVARDECL, 0)
 									&& !in(node, JJTCATCHERRORLIST, 0)
 									&& !in(node, JJTPOSITIONALVAR, 0)
-									&& !in(node, JJTCASECLAUSE, 0)) {
+									&& !in(node, JJTCASECLAUSE, 0)
+									// Binding-position VarName in quantified expr (direct parent is QuantifiedExpr)
+									&& !(node.getParent() != null && node.getParent().getId() == JJTQUANTIFIEDEXPR)) {
 								name = select(node, JJTQNAME);
 								qname = name.m_value;
 								ix = qname.indexOf(':');
@@ -919,7 +945,8 @@ public class XParseTree {
 								if (caseQname != null) {
 									int caseIx = caseQname.indexOf(':');
 									Variable caseVar = new Variable(caseVarName, new QName(
-											namespaces.get(caseQname.substring(0, caseIx < 0 ? 0 : caseIx)),
+											namespaces.getOrDefault(caseQname.substring(0, caseIx < 0 ? 0 : caseIx),
+													Namespace.NULL),
 											caseQname.substring(caseIx + 1)));
 									scope.add(caseVar);
 								}
@@ -1146,7 +1173,7 @@ public class XParseTree {
 									// accordingly (accessible as $prefix:x from importing modules).
 									// Fall back to Namespace.NULL for main modules (no module ns).
 									? (findCurrentModuleNs(node) != null ? findCurrentModuleNs(node) : Namespace.NULL)
-									: namespaces.get(qname.substring(0, ix));
+									: namespaces.getOrDefault(qname.substring(0, ix), Namespace.NULL);
 							Variable v = new Variable(node, new QName(ns, qname.substring(ix + 1)));
 							// Declare at module scope (root scope)
 							scope.add(v);

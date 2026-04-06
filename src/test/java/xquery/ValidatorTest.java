@@ -604,4 +604,36 @@ public class ValidatorTest {
                                 1, diags5.size());
 
         }
+
+	@Test
+	public void testQuantifiedExprVariables() {
+		// some/every $x in E satisfies F — $x must be in scope in F
+		List<XQueryError> diags1 = validate(
+				Map.of("main.xqy", """
+						xquery version "1.0-ml";
+						if (some $x in (1,2,3) satisfies $x > 2) then "yes" else "no"
+						"""),
+				"main.xqy");
+		assertEquals("some $x satisfies $x — no errors: " + diags1, 0, diags1.size());
+
+		List<XQueryError> diags2 = validate(
+				Map.of("main.xqy", """
+						xquery version "1.0-ml";
+						if (every $y in (1,2,3) satisfies $y > 0) then "yes" else "no"
+						"""),
+				"main.xqy");
+		assertEquals("every $y satisfies $y — no errors: " + diags2, 0, diags2.size());
+
+		// Library module with bare quantified vars (module prefix should not be applied)
+		List<XQueryError> diags3 = validate(
+				Map.of("lib.xqy", """
+						xquery version "1.0-ml";
+						module namespace mylib = "http://example.com/mylib";
+						declare function mylib:check($items as xs:integer*) as xs:boolean {
+						  every $item in $items satisfies $item > 0
+						};
+						"""),
+				"lib.xqy");
+		assertEquals("every $item satisfies $item in library module — no errors: " + diags3, 0, diags3.size());
+	}
 }

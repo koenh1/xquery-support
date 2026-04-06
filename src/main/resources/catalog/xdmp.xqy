@@ -11,7 +11,7 @@ declare function xdmp:amp-roles($arg1 as xs:string,$arg2 as xs:string,$arg3 as x
 declare function xdmp:amp($arg1 as xs:string,$arg2 as xs:string,$arg3 as xs:string,$arg4 as xs:unsignedLong) as xs:unsignedLong external;
 declare function xdmp:and64($arg1 as xs:unsignedLong,$arg2 as xs:unsignedLong) as xs:unsignedLong external;
 declare function xdmp:annotation($arg1 as function(*),$arg2 as xs:QName) as item()* external;
-declare function xdmp:apply($arg1 as xdmp:function,$arg2 as item()*) as item()* external;
+declare function xdmp:apply($arg1 as xdmp:function, $_) as item()* external;
 declare function xdmp:architecture() as xs:string external;
 declare function xdmp:atomizable([$arg1 as item()]) as xs:boolean external;
 declare function xdmp:audit($arg1 as xs:string,[$arg2 as xs:string],[$arg3 as xs:string*],[$arg4 as xs:boolean]) as empty-sequence() external;
