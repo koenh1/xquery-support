@@ -410,6 +410,15 @@ public class XParseTree {
 		return false;
 	}
 
+	private static SimpleNode ancestorOrSelf(SimpleNode node, int type) {
+		while (node != null) {
+			if (node.id == type)
+				return node;
+			node = (SimpleNode) node.parent;
+		}
+		return null;
+	}
+
 	private class Scope {
 		private final SimpleNode node;
 		private final Map<QName, Variable> vars;
@@ -432,10 +441,16 @@ public class XParseTree {
 		}
 
 		private Variable lookupVariable(QName name) {
-			Variable v = vars.get(name);
-			if (v == null && parent != null)
-				v = parent.lookupVariable(name);
-			return v;
+			Scope scope = this;
+			while (scope != null) {
+				Variable v = scope.vars.get(name);
+				if (v != null)
+					return v;
+				if (scope == scope.parent)
+					break;
+				scope = scope.parent;
+			}
+			return null;
 		}
 
 		private Function lookupFunction(QName name) {
@@ -563,6 +578,8 @@ public class XParseTree {
 
 	private Map<String, Namespace> defaultNamespaces = new HashMap<>();
 	protected boolean warnRedeclareVariables = false;
+	protected boolean warnBareFunctions = false;
+	protected boolean warnBareVariables = false;
 
 	public XParseTree() {
 		Properties p = new Properties();
@@ -766,8 +783,25 @@ public class XParseTree {
 							name = select(node, JJTVARNAME, JJTQNAME);
 							qname = name.m_value;
 							ix = qname.indexOf(':');
-							v = new Variable(node, new QName(namespaces
-									.get(qname.substring(0, ix < 0 ? 0 : ix)),
+							if (ix < 0) {
+								ns = findCurrentModuleNs(node);
+								if (ns != null && warnBareVariables)
+									errors.add(new XQueryError(
+											nodeFile(node), node.beginLine, node.beginColumn,
+											XQueryError.Severity.WARNING,
+											"no namespace prefix for variable " + qname));
+								if (ns == null)
+									ns = Namespace.NULL;
+							} else {
+								ns = namespaces.get(qname.substring(0, ix));
+								if (ns == null)
+									errors.add(new XQueryError(
+											nodeFile(node), node.beginLine, node.beginColumn,
+											XQueryError.Severity.ERROR,
+											"unknown namespace prefix for variable " + qname));
+							}
+
+							v = new Variable(node, new QName(ns,
 									qname.substring(ix + 1)));
 							scopeid = JJTMODULE;
 							if (node.id == JJTLETBINDING || node.id == JJTFORBINDING)
@@ -776,7 +810,7 @@ public class XParseTree {
 							// only declare let/for bindings here to avoid "duplicate" errors
 							if (node.id != JJTVARDECL)
 								declare(node, v, scopeid);
-							// Also declare the positional variable ($pos in "for $x at $pos in ...")
+							// Also declare the positional variable ( in "for at in ...")
 							if (node.id == JJTFORBINDING) {
 								SimpleNode posVar = select(node, JJTPOSITIONALVAR);
 								if (posVar != null) {
@@ -843,7 +877,7 @@ public class XParseTree {
 							}
 							break;
 						case JJTCASECLAUSE: {
-							// typeswitch(...) case $s as T return ... — declare $s into this clause's scope
+							// typeswitch(...) case as T return ... — declare into this clause's scope
 							// Grammar: CaseClause → ["$" VarName() "as"] SequenceTypeUnion() "return"
 							// ExprSingle()
 							SimpleNode caseVarName = select(node, JJTVARNAME);
@@ -944,7 +978,7 @@ public class XParseTree {
 							break;
 						case JJTARGUMENTLIST: {
 							// ArgumentList is a child of both JJTFUNCTIONCALL (named calls)
-							// and PostfixExpr (dynamic invocations: $f(1,2), (fn)(x), etc.).
+							// and PostfixExpr (dynamic invocations: (1,2), (fn)(x), etc.).
 							//
 							// For named calls, the JJTFUNCTIONCALL case already saves/restores
 							// currentFunctionCall around childrenAccept — we must not interfere.
@@ -969,10 +1003,10 @@ public class XParseTree {
 							node.childrenAccept(this, data);
 							break;
 						case JJTCATCHCLAUSE: {
-							// catch ($ex) { body } — declare $ex into this clause's scope.
+							// catch () { body } — declare into this clause's scope.
 							// Grammar: CatchClause → CatchErrorList → VarName
 							// (VarRef is #void so it is not an AST node; the VarName appears directly
-							// as a child of CatchErrorList in the "($var)" form.)
+							// as a child of CatchErrorList in the "()" form.)
 							SimpleNode errorList = select(node, JJTCATCHERRORLIST);
 							if (errorList != null) {
 								SimpleNode varName = select(errorList, JJTVARNAME);
@@ -1012,6 +1046,21 @@ public class XParseTree {
 		return errors;
 	}
 
+	private Namespace findCurrentModuleNs(SimpleNode node) {
+		while (node != null) {
+			if (node.id == JJTLIBRARYMODULE) {
+				SimpleNode moduleDecl = select(node, JJTMODULEDECL);
+				SimpleNode name = select(moduleDecl, JJTNCNAME);
+				SimpleNode uri = select(moduleDecl, JJTURILITERAL, JJTSTRINGLITERAL);
+				if (name != null && uri != null) {
+					return new Namespace(uri.m_value, name.m_value);
+				}
+			}
+			node = (SimpleNode) node.parent;
+		}
+		return null;
+	}
+
 	/**
 	 * Declaration pre-pass: walk the combined module tree and register all
 	 * namespace declarations, module-level variable declarations, and function
@@ -1025,7 +1074,6 @@ public class XParseTree {
 			List<XQueryError> errors) {
 
 		// Transient module-level namespace (reset per Module node)
-		final Namespace[] currentNs = { null };
 
 		root.jjtAccept(new XParserVisitor() {
 			@Override
@@ -1036,8 +1084,7 @@ public class XParseTree {
 							SimpleNode name = select(node, JJTNCNAME);
 							SimpleNode uri = select(node, JJTURILITERAL, JJTSTRINGLITERAL);
 							if (name != null && uri != null) {
-								currentNs[0] = new Namespace(uri.m_value, name.m_value);
-								namespaces.put(name.m_value, currentNs[0]);
+								namespaces.put(name.m_value, new Namespace(uri.m_value, name.m_value));
 							}
 							break;
 						}
@@ -1061,7 +1108,11 @@ public class XParseTree {
 								break;
 							String qname = name.m_value;
 							int ix = qname.indexOf(':');
-							Namespace ns = namespaces.get(qname.substring(0, ix < 0 ? 0 : ix));
+							Namespace ns = ix < 0
+									? (ancestorOrSelf(node, JJTFUNCTIONBODY) != null
+											? Namespace.NULL
+											: (findCurrentModuleNs(node) != null ? findCurrentModuleNs(node) : Namespace.NULL))
+									: namespaces.get(qname.substring(0, ix));
 							Variable v = new Variable(node, new QName(ns, qname.substring(ix + 1)));
 							// Declare at module scope (root scope)
 							scope.add(v);
@@ -1073,17 +1124,18 @@ public class XParseTree {
 								break;
 							String qname = name.m_value;
 							int ix = qname.indexOf(':');
-							if (ix < 0) {
+							if (ix < 0 && warnBareFunctions) {
 								errors.add(new XQueryError(
 										nodeFile(node), node.beginLine, node.beginColumn,
-										XQueryError.Severity.ERROR,
+										XQueryError.Severity.WARNING,
 										"no namespace prefix for function " + qname));
-								break;
 							}
-							Namespace ns = namespaces.get(qname.substring(0, ix));
-							if (ns == null)
-								ns = currentNs[0];
+							Namespace ns = ix < 0 ? null : namespaces.get(qname.substring(0, ix));
 							if (ns == null) {
+								Namespace modNs = findCurrentModuleNs(node);
+								ns = (modNs != null) ? modNs : Namespace.NULL;
+							}
+							if (ns == null && ix > 0) {
 								errors.add(new XQueryError(
 										nodeFile(node), node.beginLine, node.beginColumn,
 										XQueryError.Severity.ERROR,
@@ -1104,9 +1156,6 @@ public class XParseTree {
 							// Don't recurse into body for the pre-pass
 							return data;
 						}
-						case JJTMODULE:
-							currentNs[0] = null;
-							// fall through to recurse
 						default:
 							node.childrenAccept(this, data);
 					}

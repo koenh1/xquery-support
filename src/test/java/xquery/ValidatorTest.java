@@ -464,6 +464,39 @@ public class ValidatorTest {
         }
 
         @Test
+        public void testAccessMethodsAndFunctions() {
+                // at-URI "lib/util.xqy" but resolver only has "util.xqy" key:
+                // InMemoryURIResolver tries the bare filename as fallback
+                Map<String, String> modules = Map.of(
+                                "main.xqy",
+                                """
+                                                xquery version "1.0-ml";
+                                                import module namespace util = "http://example.com/util"
+                                                  at "lib/util.xqy";
+                                                declare function f($x as xs:int) {
+                                                   let $w:=1
+                                                   return if (true()) then
+                                                         xdmp:log($x+$w) else ()
+                                                };
+                                                (util:hello($util:config),util:hello2($util:config2),f(1))
+                                                """,
+
+                                "util.xqy", // registered under bare name only
+                                """
+                                                module namespace util = "http://example.com/util";
+                                                declare variable $util:config as map:map:=map:new();
+                                                declare variable $config2 as xs:int:=1;
+                                                declare function util:hello($map) as node() {
+                                                   let $a:=2
+                                                   return <x>hello{$a}</x> };
+                                                declare function hello2($b as xs:int) { $b };
+                                                """);
+                List<XQueryError> diags = validate(modules, "main.xqy");
+                assertEquals("Accessing methods and functions with and without namespace: " + diags,
+                                0, diags.size());
+        }
+
+        @Test
         public void testLibraryFunctions() {
                 List<XQueryError> diags0 = validate(Map.of("main.xqy", "map:new()"), "main.xqy");
                 assertEquals("map:new/0 should produce no errors: " + diags0,
