@@ -10,8 +10,12 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Main entry point with CLI switches.
@@ -97,6 +101,27 @@ public class Main {
                     System.exit(1);
                 }
                 validateFile(validateFilePath, validateRoot, catalogFile, recursive);
+                return;
+
+            case "--deps":
+                if (args.length < 2) {
+                    System.err.println("Usage: --deps [--root <dir>] <file>");
+                    System.exit(1);
+                }
+                Path depsRoot = null;
+                String depsFilePath = null;
+                for (int i = 1; i < args.length; i++) {
+                    if (args[i].equals("--root")) {
+                        if (++i < args.length) depsRoot = Path.of(args[i]);
+                    } else {
+                        depsFilePath = args[i];
+                    }
+                }
+                if (depsFilePath == null) {
+                    System.err.println("Usage: --deps [--root <dir>] <file>");
+                    System.exit(1);
+                }
+                depsTree(depsFilePath, depsRoot);
                 return;
 
             case "--help":
@@ -275,6 +300,139 @@ public class Main {
     }
 
     /**
+     * Print the import dependency tree for the given entry module.
+     *
+     * <p>Uses DFS traversal. Modules already on the current path are printed
+     * with a {@code [circular]} label. Modules whose source cannot be resolved
+     * are printed with a {@code [not found]} label. Each module is shown with
+     * its path relative to the module root where possible.
+     */
+    private static void depsTree(String filePath, Path moduleRoot) throws Exception {
+        Path file = Path.of(filePath).toAbsolutePath().normalize();
+        if (!Files.exists(file)) {
+            System.err.println("File not found: " + filePath);
+            System.exit(1);
+        }
+        if (moduleRoot == null) {
+            moduleRoot = detectModuleRoot(file);
+        }
+        Path root = moduleRoot.toAbsolutePath().normalize();
+        XQueryValidator.FileSystemURIResolver resolver =
+                new XQueryValidator.FileSystemURIResolver(root);
+        XParseTree parser = new XParseTree();
+        parser.loadCatalogResources(); // populates hasKnownNamespaceUri for [catalog] labels
+
+        // Label to display for a resolved absolute path
+        java.util.function.Function<String, String> label = absPath -> {
+            try {
+                Path p = Path.of(absPath).normalize();
+                return root.relativize(p).toString();
+            } catch (Exception e) {
+                return absPath;
+            }
+        };
+
+        // DFS stack: each entry = (absPath, base, displayLabel, indent, isLast)
+        // We use an explicit stack to print tree lines correctly.
+        // Track the full DFS path (ancestor chain) to detect cycles.
+        System.out.println(label.apply(file.toString()));
+        Deque<String> ancestorPath = new ArrayDeque<>();
+        Set<String> globalSeen = new LinkedHashSet<>();
+        printDepsTree(file.toString(), file.toString(), resolver, parser, label,
+                "", true, ancestorPath, globalSeen);
+    }
+
+    /**
+     * Recursively print the dependency subtree rooted at {@code absPath}.
+     *
+     * @param absPath     absolute path of the module to expand
+     * @param base        base URI passed to the resolver when resolving children
+     * @param resolver    filesystem resolver
+     * @param parser      shared parse tree (only used for import extraction)
+     * @param label       converts an absolute path to a display label
+     * @param indent      current indentation prefix (composed of "│  " and "   ")
+     * @param isLast      whether this node is the last child of its parent
+     * @param ancestorPath DFS path from root to parent (for cycle detection)
+     * @param globalSeen  all modules already fully expanded (to avoid re-printing
+     *                    large shared subtrees — prints {@code [already shown]} instead)
+     */
+    private static void printDepsTree(
+            String absPath,
+            String base,
+            XQueryValidator.FileSystemURIResolver resolver,
+            XParseTree parser,
+            java.util.function.Function<String, String> label,
+            String indent,
+            boolean isLast,
+            Deque<String> ancestorPath,
+            Set<String> globalSeen) {
+
+        // Resolve children of absPath
+        String content;
+        try {
+            content = Files.readString(Path.of(absPath));
+        } catch (IOException e) {
+            return; // unreadable — already reported by caller's label
+        }
+
+        SimpleNode module;
+        try {
+            module = (SimpleNode) parser.parseModule(absPath, content);
+        } catch (Exception e) {
+            return; // parse error — skip children
+        }
+
+        List<XQueryValidator.Work> imports = XQueryValidator.extractImports(module, base);
+
+        ancestorPath.addLast(absPath);
+        for (int i = 0; i < imports.size(); i++) {
+            XQueryValidator.Work imp = imports.get(i);
+            boolean last = (i == imports.size() - 1);
+            String connector = last ? "└── " : "├── ";
+            String childIndent = indent + (last ? "    " : "│   ");
+
+            // Resolve the import to an absolute path
+            javax.xml.transform.Source src;
+            String childAbs;
+            try {
+                src = resolver.resolve(imp.href(), imp.base());
+                childAbs = (src != null && src.getSystemId() != null)
+                        ? Path.of(src.getSystemId()).normalize().toString() : null;
+            } catch (Exception e) {
+                childAbs = null;
+            }
+
+            if (childAbs == null) {
+                // Check whether the namespace URI is covered by the built-in catalog.
+                // If so, label it [catalog]; otherwise it is genuinely missing.
+                String nsUri = imp.nsUri();
+                boolean inCatalog = nsUri != null && parser.hasKnownNamespaceUri(nsUri);
+                String tag = inCatalog ? "  [catalog]" : "  [not found]";
+                System.out.println(indent + connector + imp.href() + tag);
+                continue;
+            }
+
+            // Cycle detection: is this module an ancestor in the current DFS path?
+            if (ancestorPath.contains(childAbs)) {
+                System.out.println(indent + connector + label.apply(childAbs) + "  [circular]");
+                continue;
+            }
+
+            // Already fully expanded elsewhere in the tree?
+            if (globalSeen.contains(childAbs)) {
+                System.out.println(indent + connector + label.apply(childAbs) + "  [already shown]");
+                continue;
+            }
+
+            System.out.println(indent + connector + label.apply(childAbs));
+            printDepsTree(childAbs, childAbs, resolver, parser, label,
+                    childIndent, last, ancestorPath, globalSeen);
+        }
+        ancestorPath.removeLast();
+        globalSeen.add(absPath);
+    }
+
+    /**
      * Auto-detect the module root for a MarkLogic-style XQuery project.
      *
      * <p>Reads the entry file and extracts the first absolute {@code at} URI
@@ -369,6 +527,7 @@ public class Main {
         System.out.println("  [options] <path..>  Parse XQuery files/directories");
         System.out.println("  --format [--verify] [--skip-comments] <file>  Format a file");
         System.out.println("  --validate [--root <dir>] [--catalog <file>] [--recursive] <file>  Validate references");
+        System.out.println("  --deps [--root <dir>] <file>  Print import dependency tree");
         System.out.println("  --lsp                Start LSP language server");
         System.out.println("  --help               Show this help");
         System.out.println();
@@ -383,6 +542,10 @@ public class Main {
         System.out.println("  --catalog <file>     Extra prefix=uri properties for known namespaces");
         System.out.println("  --recursive          Also report diagnostics from imported modules");
         System.out.println("                       (default: only report diagnostics for the input file)");
+        System.out.println();
+        System.out.println("Deps options:");
+        System.out.println("  --root <dir>         Module root for resolving absolute at-URIs");
+        System.out.println("                       (default: auto-detected from entry file imports)");
         System.out.println();
         System.out.println("Default: print file name and any error, exit on first error.");
     }

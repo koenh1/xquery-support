@@ -249,7 +249,7 @@ public class XQueryValidator {
     // Internal helpers
     // =========================================================================
 
-    private record Work(String href, String base, String nsUri) {
+    public record Work(String href, String base, String nsUri) {
         /** Convenience constructor for the entry file (no import metadata). */
         Work(String href, String base) {
             this(href, base, null);
