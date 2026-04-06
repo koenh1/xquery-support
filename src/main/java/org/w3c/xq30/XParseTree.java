@@ -1121,10 +1121,11 @@ public class XParseTree {
 							String qname = name.m_value;
 							int ix = qname.indexOf(':');
 							Namespace ns = ix < 0
-									? (ancestorOrSelf(node, JJTFUNCTIONBODY) != null
-											? Namespace.NULL
-											: (findCurrentModuleNs(node) != null ? findCurrentModuleNs(node) : Namespace.NULL))
-									: namespaces.get(qname.substring(0, ix));
+							// Bare-name variables always live in no-namespace, both at module
+							// level and in let/for bindings. References are looked up the same
+							// way (namespaces.get("") = Namespace.NULL), so they must agree.
+							? Namespace.NULL
+							: namespaces.get(qname.substring(0, ix));
 							Variable v = new Variable(node, new QName(ns, qname.substring(ix + 1)));
 							// Declare at module scope (root scope)
 							scope.add(v);

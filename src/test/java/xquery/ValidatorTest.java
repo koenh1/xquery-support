@@ -493,7 +493,8 @@ public class ValidatorTest {
                                                 """);
                 List<XQueryError> diags = validate(modules, "main.xqy");
                 assertEquals("Accessing methods and functions with and without namespace: " + diags,
-                                0, diags.size());
+                                1, diags.size());
+                assertTrue(diags.get(0).getMessage().contains("undeclared variable $util:config2"));
         }
 
         @Test
