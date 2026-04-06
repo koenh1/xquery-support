@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
-
 import java.util.Properties;
 import java.util.Set;
 
@@ -305,8 +304,10 @@ public class XParseTree {
 		 */
 		@Override
 		public boolean equals(Object obj) {
-			if (this == obj) return true;
-			if (!(obj instanceof Function)) return false;
+			if (this == obj)
+				return true;
+			if (!(obj instanceof Function))
+				return false;
 			Function other = (Function) obj;
 			return name.equals(other.name) && arguments.size() == other.arguments.size();
 		}
@@ -561,6 +562,7 @@ public class XParseTree {
 	}
 
 	private Map<String, Namespace> defaultNamespaces = new HashMap<>();
+	protected boolean warnRedeclareVariables = false;
 
 	public XParseTree() {
 		Properties p = new Properties();
@@ -632,6 +634,30 @@ public class XParseTree {
 	}
 
 	/**
+	 * Returns {@code true} if the given namespace URI is already known to the
+	 * catalog (i.e. a namespace with exactly that URI has been registered via
+	 * the default namespaces or an explicit {@link #loadCatalog} call).
+	 *
+	 * <p>
+	 * Used by the validator to distinguish between modules whose source is
+	 * not found but whose namespace is covered by the catalog (benign: catalog
+	 * defines the functions) versus modules that are truly unknown (should
+	 * produce an error).
+	 *
+	 * @param uri the namespace URI to look up
+	 * @return {@code true} iff the URI is present in the registered namespaces
+	 */
+	public boolean hasKnownNamespaceUri(String uri) {
+		if (uri == null || uri.isBlank())
+			return false;
+		for (Namespace ns : defaultNamespaces.values()) {
+			if (uri.equals(ns.getUri()))
+				return true;
+		}
+		return false;
+	}
+
+	/**
 	 * Walk the given root AST and resolve all variable references and function
 	 * calls. Returns a list of {@link XQueryError}s describing any unresolved
 	 * references or other resolution-time issues. Never throws.
@@ -664,10 +690,11 @@ public class XParseTree {
 			private void declare(SimpleNode node, Variable v, int root) {
 				Variable vv = scope.lookupVariable(v.getName());
 				if (vv != null && !vv.getName().localName.equals("_")) {
-					errors.add(new XQueryError(
-							nodeFile(node), node.beginLine, node.beginColumn,
-							XQueryError.Severity.WARNING,
-							"redeclaration of " + v.getName()));
+					if (warnRedeclareVariables)
+						errors.add(new XQueryError(
+								nodeFile(node), node.beginLine, node.beginColumn,
+								XQueryError.Severity.WARNING,
+								"redeclaration of " + v.getName()));
 					if (root == JJTMODULE) {
 						errors.add(new XQueryError(
 								nodeFile(node), node.beginLine, node.beginColumn,
@@ -817,7 +844,8 @@ public class XParseTree {
 							break;
 						case JJTCASECLAUSE: {
 							// typeswitch(...) case $s as T return ... — declare $s into this clause's scope
-							// Grammar: CaseClause → ["$" VarName() "as"] SequenceTypeUnion() "return" ExprSingle()
+							// Grammar: CaseClause → ["$" VarName() "as"] SequenceTypeUnion() "return"
+							// ExprSingle()
 							SimpleNode caseVarName = select(node, JJTVARNAME);
 							if (caseVarName != null) {
 								SimpleNode caseQn = select(caseVarName, JJTQNAME);

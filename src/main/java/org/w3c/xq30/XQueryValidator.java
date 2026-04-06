@@ -117,7 +117,18 @@ public class XQueryValidator {
             if (source == null) {
                 if (w.href.equals(entryUri))
                     throw new RuntimeException("Cannot resolve entry module '" + w.href + "'");
-                continue; // module unavailable – catalog must cover it
+                // Module source not found. If the namespace is covered by the catalog
+                // (built-in or user-supplied), assume the catalog defines its symbols
+                // and continue silently. Otherwise emit an error.
+                if (!tree.hasKnownNamespaceUri(w.nsUri)) {
+                    parseErrors.add(new XQueryError(w.base.isEmpty() ? w.href : w.base, 0, 0,
+                            XQueryError.Severity.ERROR,
+                            "cannot find imported module '" + w.href
+                                    + "'" + (w.nsUri != null && !w.nsUri.isEmpty()
+                                            ? " (namespace " + w.nsUri + ")"
+                                            : "")));
+                }
+                continue;
             }
 
             // Use systemId as the canonical module name (for de-dup and diagnostics)
@@ -150,8 +161,8 @@ public class XQueryValidator {
             }
 
             // Enqueue discovered imports
-            for (String atUri : extractAtUris(module)) {
-                work.add(new Work(atUri, moduleName));
+            for (Work imp : extractImports(module, moduleName)) {
+                work.add(imp);
             }
         }
 
@@ -238,7 +249,11 @@ public class XQueryValidator {
     // Internal helpers
     // =========================================================================
 
-    private record Work(String href, String base) {
+    private record Work(String href, String base, String nsUri) {
+        /** Convenience constructor for the entry file (no import metadata). */
+        Work(String href, String base) {
+            this(href, base, null);
+        }
     }
 
     /**
@@ -269,39 +284,49 @@ public class XQueryValidator {
     }
 
     /**
-     * Walk the given module AST and collect all {@code at} URI strings from
-     * {@code import module … at "…"} declarations.
+     * Walk the given module AST and collect all {@code import module} declarations,
+     * returning one {@link Work} item per {@code at} URI. Each item carries the at-URI,
+     * the importing module's systemId as base, and the imported namespace URI.
      */
-    static List<String> extractAtUris(SimpleNode module) {
-        List<String> result = new ArrayList<>();
-        collectAtUris(module, result);
+    static List<Work> extractImports(SimpleNode module, String importingModuleName) {
+        List<Work> result = new ArrayList<>();
+        collectImports(module, importingModuleName, result);
         return result;
     }
 
-    private static void collectAtUris(SimpleNode node, List<String> result) {
+    /** Keep the old name for backwards-compat with tests. */
+    static List<String> extractAtUris(SimpleNode module) {
+        List<Work> imports = new ArrayList<>();
+        collectImports(module, "", imports);
+        List<String> result = new ArrayList<>();
+        for (Work w : imports) result.add(w.href());
+        return result;
+    }
+
+    private static void collectImports(SimpleNode node, String base, List<Work> result) {
         if (node == null)
             return;
         if (node.getId() == JJTMODULEIMPORT) {
+            String nsUri = null;
             int uriCount = 0;
             for (int i = 0; i < node.jjtGetNumChildren(); i++) {
                 SimpleNode child = node.getChild(i);
                 if (child.getId() == JJTURILITERAL) {
                     uriCount++;
-                    if (uriCount >= 2) { // 1st = namespace URI, 2nd+ = at-URIs
-                        SimpleNode str = child.jjtGetNumChildren() > 0
-                                ? child.getChild(0)
-                                : null;
-                        String raw = str != null ? str.getValue()
-                                : child.getValue();
-                        if (raw != null && raw.length() >= 2) {
-                            result.add(raw.substring(1, raw.length() - 1)); // strip quotes
-                        }
+                    SimpleNode str = child.jjtGetNumChildren() > 0 ? child.getChild(0) : null;
+                    String raw = str != null ? str.getValue() : child.getValue();
+                    String val = (raw != null && raw.length() >= 2)
+                            ? raw.substring(1, raw.length() - 1) : null;
+                    if (uriCount == 1) {
+                        nsUri = val; // first URILiteral = namespace URI
+                    } else if (val != null) {
+                        result.add(new Work(val, base, nsUri)); // subsequent = at-URIs
                     }
                 }
             }
         }
         for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-            collectAtUris(node.getChild(i), result);
+            collectImports(node.getChild(i), base, result);
         }
     }
 

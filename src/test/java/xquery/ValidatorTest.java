@@ -137,8 +137,9 @@ public class ValidatorTest {
 
         @Test
         public void testMissingModule_functionCallIsWarning() {
-                // The imported module is not available (resolver returns null).
-                // The namespace is NOT in the catalog either, so we expect a warning.
+                // The imported module is not available (resolver returns null)
+                // and the namespace is NOT in the catalog.
+                // Expect: 1 error (cannot find imported module) + 1 warning (unresolved call)
                 Map<String, String> modules = Map.of(
                                 "main.xqy",
                                 """
@@ -148,7 +149,9 @@ public class ValidatorTest {
                                                 missing:doSomething()
                                                 """);
                 List<XQueryError> diags = validate(modules, "main.xqy");
-                assertEquals("Missing module should produce no errors (only warnings)", 0, errors(diags));
+                assertEquals("Missing module with unknown namespace should produce 1 error", 1, errors(diags));
+                assertTrue("Error should mention the missing module",
+                                hasError(diags, "cannot find imported module"));
                 assertTrue("Call to function from missing module should be a warning",
                                 hasWarning(diags, "missing:doSomething"));
         }
@@ -445,14 +448,15 @@ public class ValidatorTest {
                                                 xquery version "1.0-ml";
                                                 import module namespace util = "http://example.com/util"
                                                   at "lib/util.xqy";
-                                                util:hello()
+                                                util:hello($util:config)
                                                 """,
 
                                 "util.xqy", // registered under bare name only
                                 """
                                                 xquery version "1.0-ml";
                                                 module namespace util = "http://example.com/util";
-                                                declare function util:hello() as xs:string { "hi" };
+                                                declare variable $util:config as map:map:=map:new();
+                                                declare function util:hello($map) as xs:string { "hi" };
                                                 """);
                 List<XQueryError> diags = validate(modules, "main.xqy");
                 assertEquals("Bare-name fallback in InMemoryResolver should work: " + diags,
