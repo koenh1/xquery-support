@@ -969,7 +969,7 @@ public class XParseTree {
 										if (defaultNamespaces.get(prefix.equals("") ? "fn" : prefix) == null) {
 											errors.add(new XQueryError(
 													nodeFile(node), node.beginLine, node.beginColumn,
-													XQueryError.Severity.WARNING,
+													XQueryError.Severity.ERROR,
 													"unresolved function " + qname));
 										}
 									} else {

@@ -136,10 +136,10 @@ public class ValidatorTest {
         }
 
         @Test
-        public void testMissingModule_functionCallIsWarning() {
+        public void testMissingModule_functionCallIsError() {
                 // The imported module is not available (resolver returns null)
                 // and the namespace is NOT in the catalog.
-                // Expect: 1 error (cannot find imported module) + 1 warning (unresolved call)
+                // Expect: 1 error (cannot find imported module) + 1 error (unresolved call)
                 Map<String, String> modules = Map.of(
                                 "main.xqy",
                                 """
@@ -149,11 +149,11 @@ public class ValidatorTest {
                                                 missing:doSomething()
                                                 """);
                 List<XQueryError> diags = validate(modules, "main.xqy");
-                assertEquals("Missing module with unknown namespace should produce 1 error", 1, errors(diags));
-                assertTrue("Error should mention the missing module",
+                assertEquals("Missing module with unknown namespace should produce 2 errors", 2, errors(diags));
+                assertTrue("First error should mention the missing module",
                                 hasError(diags, "cannot find imported module"));
-                assertTrue("Call to function from missing module should be a warning",
-                                hasWarning(diags, "missing:doSomething"));
+                assertTrue("Call to function from missing module should be an error",
+                                hasError(diags, "missing:doSomething"));
         }
 
         @Test

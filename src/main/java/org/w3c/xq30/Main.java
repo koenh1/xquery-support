@@ -70,12 +70,13 @@ public class Main {
 
             case "--validate":
                 if (args.length < 2) {
-                    System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] <file>");
+                    System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] [--recursive] <file>");
                     System.exit(1);
                 }
                 Path validateRoot = null; // null = auto-detect
                 Path catalogFile = null;
                 String validateFilePath = null;
+                boolean recursive = false;
                 for (int i = 1; i < args.length; i++) {
                     switch (args[i]) {
                         case "--root":
@@ -84,15 +85,18 @@ public class Main {
                         case "--catalog":
                             if (++i < args.length) catalogFile = Path.of(args[i]);
                             break;
+                        case "--recursive":
+                            recursive = true;
+                            break;
                         default:
                             validateFilePath = args[i];
                     }
                 }
                 if (validateFilePath == null) {
-                    System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] <file>");
+                    System.err.println("Usage: --validate [--root <dir>] [--catalog <file>] [--recursive] <file>");
                     System.exit(1);
                 }
-                validateFile(validateFilePath, validateRoot, catalogFile);
+                validateFile(validateFilePath, validateRoot, catalogFile, recursive);
                 return;
 
             case "--help":
@@ -244,7 +248,8 @@ public class Main {
         System.out.print(formatted);
     }
 
-    private static void validateFile(String filePath, Path moduleRoot, Path catalogFile) throws Exception {
+    private static void validateFile(String filePath, Path moduleRoot, Path catalogFile,
+            boolean recursive) throws Exception {
         Path file = Path.of(filePath).toAbsolutePath();
         if (!Files.exists(file)) {
             System.err.println("File not found: " + filePath);
@@ -254,8 +259,15 @@ public class Main {
             moduleRoot = detectModuleRoot(file);
         }
         List<XQueryError> errors = XQueryValidator.validate(file, moduleRoot, catalogFile);
+        String normalizedInput = file.normalize().toString();
         boolean hasError = false;
         for (XQueryError e : errors) {
+            // Without --recursive, only report diagnostics for the requested file itself.
+            // Imported module diagnostics are still validated but silently omitted.
+            if (!recursive && !normalizedInput.equals(
+                    e.getFile() == null ? null : Path.of(e.getFile()).normalize().toString())) {
+                continue;
+            }
             System.err.println(e);
             if (e.getSeverity() == XQueryError.Severity.ERROR) hasError = true;
         }
@@ -356,7 +368,7 @@ public class Main {
         System.out.println("Usage:");
         System.out.println("  [options] <path..>  Parse XQuery files/directories");
         System.out.println("  --format [--verify] [--skip-comments] <file>  Format a file");
-        System.out.println("  --validate [--root <dir>] [--catalog <file>] <file>  Validate references");
+        System.out.println("  --validate [--root <dir>] [--catalog <file>] [--recursive] <file>  Validate references");
         System.out.println("  --lsp                Start LSP language server");
         System.out.println("  --help               Show this help");
         System.out.println();
@@ -369,6 +381,8 @@ public class Main {
         System.out.println("  --root <dir>         Module root for resolving absolute at-URIs");
         System.out.println("                       (default: auto-detected from entry file imports)");
         System.out.println("  --catalog <file>     Extra prefix=uri properties for known namespaces");
+        System.out.println("  --recursive          Also report diagnostics from imported modules");
+        System.out.println("                       (default: only report diagnostics for the input file)");
         System.out.println();
         System.out.println("Default: print file name and any error, exit on first error.");
     }
