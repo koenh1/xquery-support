@@ -105,23 +105,30 @@ public class Main {
 
             case "--deps":
                 if (args.length < 2) {
-                    System.err.println("Usage: --deps [--root <dir>] <file>");
+                    System.err.println("Usage: --deps [--root <dir>] [--dot] <file>");
                     System.exit(1);
                 }
                 Path depsRoot = null;
                 String depsFilePath = null;
+                boolean depsDot = false;
                 for (int i = 1; i < args.length; i++) {
                     if (args[i].equals("--root")) {
                         if (++i < args.length) depsRoot = Path.of(args[i]);
+                    } else if (args[i].equals("--dot")) {
+                        depsDot = true;
                     } else {
                         depsFilePath = args[i];
                     }
                 }
                 if (depsFilePath == null) {
-                    System.err.println("Usage: --deps [--root <dir>] <file>");
+                    System.err.println("Usage: --deps [--root <dir>] [--dot] <file>");
                     System.exit(1);
                 }
-                depsTree(depsFilePath, depsRoot);
+                if (depsDot) {
+                    depsDot(depsFilePath, depsRoot);
+                } else {
+                    depsTree(depsFilePath, depsRoot);
+                }
                 return;
 
             case "--help":
@@ -299,13 +306,145 @@ public class Main {
         if (hasError) System.exit(1);
     }
 
+    // ── Shared graph data model ──────────────────────────────────────────────
+
+    /** A node in the dependency graph. */
+    private record DepNode(String id, String label, String kind) {
+        // kind: "entry" | "module" | "catalog" | "missing"
+    }
+
+    /** A directed edge from one module to another. */
+    private record DepEdge(String fromId, String toId, String kind) {
+        // kind: "imports" | "circular"
+    }
+
+    // ── Common setup / graph builder ─────────────────────────────────────────
+
+    private record DepGraph(
+            DepNode root,
+            java.util.LinkedHashMap<String, DepNode> nodes,
+            List<DepEdge> edges) {}
+
     /**
-     * Print the import dependency tree for the given entry module.
-     *
-     * <p>Uses DFS traversal. Modules already on the current path are printed
-     * with a {@code [circular]} label. Modules whose source cannot be resolved
-     * are printed with a {@code [not found]} label. Each module is shown with
-     * its path relative to the module root where possible.
+     * Resolve the entry file, set up the resolver and parser, then delegate to
+     * {@link #collectDeps} to build the {@link DepGraph}.
+     */
+    private static DepGraph buildDepGraph(String filePath, Path moduleRoot) throws Exception {
+        Path file = Path.of(filePath).toAbsolutePath().normalize();
+        if (!Files.exists(file)) {
+            System.err.println("File not found: " + filePath);
+            System.exit(1);
+        }
+        if (moduleRoot == null) {
+            moduleRoot = detectModuleRoot(file);
+        }
+        Path root = moduleRoot.toAbsolutePath().normalize();
+        XQueryValidator.FileSystemURIResolver resolver =
+                new XQueryValidator.FileSystemURIResolver(root);
+        XParseTree parser = new XParseTree();
+        parser.loadCatalogResources();
+
+        java.util.function.Function<String, String> label = absPath -> {
+            try {
+                return root.relativize(Path.of(absPath).normalize()).toString();
+            } catch (Exception e) {
+                return absPath;
+            }
+        };
+
+        java.util.LinkedHashMap<String, DepNode> nodes = new java.util.LinkedHashMap<>();
+        List<DepEdge> edges = new ArrayList<>();
+        String entryId = file.toString();
+        DepNode entryNode = new DepNode(entryId, label.apply(entryId), "entry");
+        nodes.put(entryId, entryNode);
+
+        Deque<String> ancestorPath = new ArrayDeque<>();
+        Set<String> globalSeen = new LinkedHashSet<>();
+        collectDeps(entryId, entryId, resolver, parser, label, ancestorPath, globalSeen, nodes, edges);
+        return new DepGraph(entryNode, nodes, edges);
+    }
+
+    /**
+     * Recursively collect dependency nodes and edges via DFS.
+     * Populates {@code nodes} (keyed by absolute path) and {@code edges}.
+     */
+    private static void collectDeps(
+            String absPath,
+            String base,
+            XQueryValidator.FileSystemURIResolver resolver,
+            XParseTree parser,
+            java.util.function.Function<String, String> label,
+            Deque<String> ancestorPath,
+            Set<String> globalSeen,
+            java.util.LinkedHashMap<String, DepNode> nodes,
+            List<DepEdge> edges) {
+
+        String content;
+        try {
+            content = Files.readString(Path.of(absPath));
+        } catch (IOException e) {
+            return;
+        }
+        SimpleNode module;
+        try {
+            module = (SimpleNode) parser.parseModule(absPath, content);
+        } catch (Exception e) {
+            return;
+        }
+
+        List<XQueryValidator.Work> imports = XQueryValidator.extractImports(module, base);
+        ancestorPath.addLast(absPath);
+
+        for (XQueryValidator.Work imp : imports) {
+            // Resolve to absolute path
+            javax.xml.transform.Source src;
+            String childAbs;
+            try {
+                src = resolver.resolve(imp.href(), imp.base());
+                childAbs = (src != null && src.getSystemId() != null)
+                        ? Path.of(src.getSystemId()).normalize().toString() : null;
+            } catch (Exception e) {
+                childAbs = null;
+            }
+
+            if (childAbs == null) {
+                // Unresolvable: catalog or genuinely missing
+                String nsUri = imp.nsUri();
+                boolean inCatalog = nsUri != null && parser.hasKnownNamespaceUri(nsUri);
+                String kind = inCatalog ? "catalog" : "missing";
+                // Use the href as the node ID for unresolvable imports
+                String nodeId = imp.href();
+                nodes.putIfAbsent(nodeId, new DepNode(nodeId, imp.href(), kind));
+                edges.add(new DepEdge(absPath, nodeId, "imports"));
+                continue;
+            }
+
+            if (ancestorPath.contains(childAbs)) {
+                // Circular: add edge but don't expand
+                nodes.putIfAbsent(childAbs, new DepNode(childAbs, label.apply(childAbs), "module"));
+                edges.add(new DepEdge(absPath, childAbs, "circular"));
+                continue;
+            }
+
+            nodes.putIfAbsent(childAbs, new DepNode(childAbs, label.apply(childAbs), "module"));
+            edges.add(new DepEdge(absPath, childAbs, "imports"));
+
+            if (!globalSeen.contains(childAbs)) {
+                collectDeps(childAbs, childAbs, resolver, parser, label,
+                        ancestorPath, globalSeen, nodes, edges);
+            }
+        }
+
+        ancestorPath.removeLast();
+        globalSeen.add(absPath);
+    }
+
+    // ── Tree renderer ────────────────────────────────────────────────────────
+
+    /**
+     * Render the dependency graph as an indented ASCII tree.
+     * Uses DFS with {@code ancestorPath} for cycle detection and
+     * {@code globalSeen} to avoid re-expanding shared subtrees.
      */
     private static void depsTree(String filePath, Path moduleRoot) throws Exception {
         Path file = Path.of(filePath).toAbsolutePath().normalize();
@@ -320,42 +459,23 @@ public class Main {
         XQueryValidator.FileSystemURIResolver resolver =
                 new XQueryValidator.FileSystemURIResolver(root);
         XParseTree parser = new XParseTree();
-        parser.loadCatalogResources(); // populates hasKnownNamespaceUri for [catalog] labels
+        parser.loadCatalogResources();
 
-        // Label to display for a resolved absolute path
         java.util.function.Function<String, String> label = absPath -> {
             try {
-                Path p = Path.of(absPath).normalize();
-                return root.relativize(p).toString();
+                return root.relativize(Path.of(absPath).normalize()).toString();
             } catch (Exception e) {
                 return absPath;
             }
         };
 
-        // DFS stack: each entry = (absPath, base, displayLabel, indent, isLast)
-        // We use an explicit stack to print tree lines correctly.
-        // Track the full DFS path (ancestor chain) to detect cycles.
         System.out.println(label.apply(file.toString()));
         Deque<String> ancestorPath = new ArrayDeque<>();
         Set<String> globalSeen = new LinkedHashSet<>();
         printDepsTree(file.toString(), file.toString(), resolver, parser, label,
-                "", true, ancestorPath, globalSeen);
+                "", ancestorPath, globalSeen);
     }
 
-    /**
-     * Recursively print the dependency subtree rooted at {@code absPath}.
-     *
-     * @param absPath     absolute path of the module to expand
-     * @param base        base URI passed to the resolver when resolving children
-     * @param resolver    filesystem resolver
-     * @param parser      shared parse tree (only used for import extraction)
-     * @param label       converts an absolute path to a display label
-     * @param indent      current indentation prefix (composed of "│  " and "   ")
-     * @param isLast      whether this node is the last child of its parent
-     * @param ancestorPath DFS path from root to parent (for cycle detection)
-     * @param globalSeen  all modules already fully expanded (to avoid re-printing
-     *                    large shared subtrees — prints {@code [already shown]} instead)
-     */
     private static void printDepsTree(
             String absPath,
             String base,
@@ -363,35 +483,31 @@ public class Main {
             XParseTree parser,
             java.util.function.Function<String, String> label,
             String indent,
-            boolean isLast,
             Deque<String> ancestorPath,
             Set<String> globalSeen) {
 
-        // Resolve children of absPath
         String content;
         try {
             content = Files.readString(Path.of(absPath));
         } catch (IOException e) {
-            return; // unreadable — already reported by caller's label
+            return;
         }
-
         SimpleNode module;
         try {
             module = (SimpleNode) parser.parseModule(absPath, content);
         } catch (Exception e) {
-            return; // parse error — skip children
+            return;
         }
 
         List<XQueryValidator.Work> imports = XQueryValidator.extractImports(module, base);
-
         ancestorPath.addLast(absPath);
+
         for (int i = 0; i < imports.size(); i++) {
             XQueryValidator.Work imp = imports.get(i);
             boolean last = (i == imports.size() - 1);
             String connector = last ? "└── " : "├── ";
             String childIndent = indent + (last ? "    " : "│   ");
 
-            // Resolve the import to an absolute path
             javax.xml.transform.Source src;
             String childAbs;
             try {
@@ -403,33 +519,109 @@ public class Main {
             }
 
             if (childAbs == null) {
-                // Check whether the namespace URI is covered by the built-in catalog.
-                // If so, label it [catalog]; otherwise it is genuinely missing.
                 String nsUri = imp.nsUri();
                 boolean inCatalog = nsUri != null && parser.hasKnownNamespaceUri(nsUri);
                 String tag = inCatalog ? "  [catalog]" : "  [not found]";
                 System.out.println(indent + connector + imp.href() + tag);
                 continue;
             }
-
-            // Cycle detection: is this module an ancestor in the current DFS path?
             if (ancestorPath.contains(childAbs)) {
                 System.out.println(indent + connector + label.apply(childAbs) + "  [circular]");
                 continue;
             }
-
-            // Already fully expanded elsewhere in the tree?
             if (globalSeen.contains(childAbs)) {
                 System.out.println(indent + connector + label.apply(childAbs) + "  [already shown]");
                 continue;
             }
-
             System.out.println(indent + connector + label.apply(childAbs));
             printDepsTree(childAbs, childAbs, resolver, parser, label,
-                    childIndent, last, ancestorPath, globalSeen);
+                    childIndent, ancestorPath, globalSeen);
         }
+
         ancestorPath.removeLast();
         globalSeen.add(absPath);
+    }
+
+    // ── DOT renderer ─────────────────────────────────────────────────────────
+
+    /**
+     * Render the dependency graph in Graphviz DOT format.
+     *
+     * <p>Node styles by kind:
+     * <ul>
+     *   <li>{@code entry}   — filled blue box (entry point)
+     *   <li>{@code module}  — plain box
+     *   <li>{@code catalog} — gray ellipse, dashed (built-in catalog)
+     *   <li>{@code missing} — orange ellipse, dashed (file not found)
+     * </ul>
+     * Edge styles by kind:
+     * <ul>
+     *   <li>{@code imports}  — default solid arrow
+     *   <li>{@code circular} — red dashed arrow
+     * </ul>
+     */
+    private static void depsDot(String filePath, Path moduleRoot) throws Exception {
+        DepGraph g = buildDepGraph(filePath, moduleRoot);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("digraph deps {\n");
+        sb.append("  rankdir=LR;\n");
+        sb.append("  node [fontname=\"Helvetica\", fontsize=10];\n");
+        sb.append("  edge [fontname=\"Helvetica\", fontsize=9];\n");
+        sb.append("\n");
+
+        // Emit nodes
+        for (DepNode node : g.nodes().values()) {
+            String id = dotId(node.id());
+            String lbl = dotEscape(shortLabel(node.label()));
+            String attrs = switch (node.kind()) {
+                case "entry"   -> "shape=box, style=filled, fillcolor=\"#4a90d9\", fontcolor=white, tooltip=\"" + dotEscape(node.label()) + "\"";
+                case "catalog" -> "shape=ellipse, style=dashed, color=gray, fontcolor=gray, tooltip=\"" + dotEscape(node.label()) + "\"";
+                case "missing" -> "shape=ellipse, style=dashed, color=orange, fontcolor=darkorange, tooltip=\"" + dotEscape(node.label()) + "\"";
+                default        -> "shape=box, tooltip=\"" + dotEscape(node.label()) + "\"";
+            };
+            sb.append("  ").append(id).append(" [label=\"").append(lbl).append("\", ").append(attrs).append("];\n");
+        }
+
+        sb.append("\n");
+
+        // Emit edges (deduplicate: same from→to pair may appear from multiple imports if a
+        // module is imported several times with different prefixes)
+        Set<String> seenEdges = new LinkedHashSet<>();
+        for (DepEdge edge : g.edges()) {
+            String key = edge.fromId() + "->" + edge.toId() + "-" + edge.kind();
+            if (!seenEdges.add(key)) continue;
+            String from = dotId(edge.fromId());
+            String to   = dotId(edge.toId());
+            String attrs = switch (edge.kind()) {
+                case "circular" -> "color=red, style=dashed, label=\"circular\"";
+                default         -> "";
+            };
+            sb.append("  ").append(from).append(" -> ").append(to);
+            if (!attrs.isEmpty()) sb.append(" [").append(attrs).append("]");
+            sb.append(";\n");
+        }
+
+        sb.append("}\n");
+        System.out.print(sb);
+    }
+
+    /** Returns just the filename portion of a path label for compactness in DOT nodes. */
+    private static String shortLabel(String label) {
+        int slash = label.lastIndexOf('/');
+        int bslash = label.lastIndexOf('\\');
+        int sep = Math.max(slash, bslash);
+        return sep >= 0 ? label.substring(sep + 1) : label;
+    }
+
+    /** Produce a stable, quoted DOT node identifier from an arbitrary string. */
+    private static String dotId(String s) {
+        return '"' + dotEscape(s) + '"';
+    }
+
+    /** Escape double-quotes and backslashes for embedding in a DOT string literal. */
+    private static String dotEscape(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     /**
@@ -527,7 +719,7 @@ public class Main {
         System.out.println("  [options] <path..>  Parse XQuery files/directories");
         System.out.println("  --format [--verify] [--skip-comments] <file>  Format a file");
         System.out.println("  --validate [--root <dir>] [--catalog <file>] [--recursive] <file>  Validate references");
-        System.out.println("  --deps [--root <dir>] <file>  Print import dependency tree");
+        System.out.println("  --deps [--root <dir>] [--dot] <file>  Print import dependency tree (or Graphviz DOT)");
         System.out.println("  --lsp                Start LSP language server");
         System.out.println("  --help               Show this help");
         System.out.println();
@@ -546,6 +738,10 @@ public class Main {
         System.out.println("Deps options:");
         System.out.println("  --root <dir>         Module root for resolving absolute at-URIs");
         System.out.println("                       (default: auto-detected from entry file imports)");
+        System.out.println("  --dot                Output Graphviz DOT format instead of ASCII tree");
+        System.out.println("                       Node shapes: box=module, ellipse=external");
+        System.out.println("                       Colors: blue=entry, gray=catalog, orange=missing");
+        System.out.println("                       Edges: red dashed=circular dependency");
         System.out.println();
         System.out.println("Default: print file name and any error, exit on first error.");
     }
