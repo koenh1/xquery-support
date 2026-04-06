@@ -168,13 +168,12 @@ public class XParseTree {
 
 		@Override
 		public int hashCode() {
-			return uri.hashCode() * 31 + prefix.hashCode();
+			return uri.hashCode();
 		}
 
 		@Override
 		public boolean equals(Object obj) {
 			return obj.getClass() == getClass()
-					&& ((Namespace) obj).prefix.equals(prefix)
 					&& ((Namespace) obj).uri.equals(uri);
 		}
 
