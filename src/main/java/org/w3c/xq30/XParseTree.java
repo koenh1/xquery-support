@@ -784,14 +784,22 @@ public class XParseTree {
 							qname = name.m_value;
 							ix = qname.indexOf(':');
 							if (ix < 0) {
-								ns = findCurrentModuleNs(node);
-								if (ns != null && warnBareVariables)
-									errors.add(new XQueryError(
-											nodeFile(node), node.beginLine, node.beginColumn,
-											XQueryError.Severity.WARNING,
-											"no namespace prefix for variable " + qname));
-								if (ns == null)
+								if (node.id == JJTVARDECL) {
+									ns = findCurrentModuleNs(node);
+									if (ns != null && warnBareVariables)
+										errors.add(new XQueryError(
+												nodeFile(node), node.beginLine, node.beginColumn,
+												XQueryError.Severity.WARNING,
+												"no namespace prefix for variable " + qname));
+									if (ns == null)
+										ns = Namespace.NULL;
+								} else {
+									// Local let/for bindings always use no-namespace (Namespace.NULL).
+									// Only module-level declare variable takes the module namespace —
+									// that happens in pass 1 (JJTVARDECL is skipped at declaration
+									// time in pass 2 anyway).
 									ns = Namespace.NULL;
+								}
 							} else {
 								ns = namespaces.get(qname.substring(0, ix));
 								if (ns == null)
@@ -832,17 +840,21 @@ public class XParseTree {
 							break;
 						case JJTFUNCTIONDECL:
 							// Body visited for scope/param resolution; function itself
-							// was already registered in pass 1
+							// was already registered in pass 1.
+							// Bare-name functions (ix < 0, e.g. "declare function hello2(...)")
+							// are registered with Namespace.NULL in pass 1 — use the same here.
 							name = select(node, JJTFUNCTIONQNAME);
 							qname = name.m_value;
 							ix = qname.indexOf(':');
-							if (ix < 0)
-								break; // error already reported in pass 1
-							ns = namespaces.get(qname.substring(0, ix));
-							if (ns == null)
-								ns = currentNamespace;
-							if (ns == null)
-								break; // error already reported in pass 1
+							if (ix < 0) {
+								ns = Namespace.NULL;
+							} else {
+								ns = namespaces.get(qname.substring(0, ix));
+								if (ns == null)
+									ns = currentNamespace;
+								if (ns == null)
+									break; // unknown namespace, error already reported in pass 1
+							}
 						{ // block to allow local Function f
 							Function f = new Function(node, new QName(ns, qname.substring(ix + 1)));
 							currentFunction = f;
