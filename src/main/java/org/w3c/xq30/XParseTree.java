@@ -259,6 +259,13 @@ public class XParseTree {
 		 * {@code minArity == arguments.size()}.
 		 */
 		protected int minArity = 0;
+		/**
+		 * When {@code true} this function accepts any number of arguments
+		 * beyond {@code minArity} (like {@code fn:concat}). The upper-arity
+		 * check is suppressed; only the lower bound ({@code minArity}) is
+		 * enforced.
+		 */
+		protected boolean variadic = false;
 
 		public AnonymousFunction(SimpleNode node) {
 			super(node);
@@ -874,10 +881,24 @@ public class XParseTree {
 								name = select(node, JJTQNAME);
 								qname = name.m_value;
 								ix = qname.indexOf(':');
-								VarRef vr = new VarRef(node, new QName(
-										namespaces.get(qname.substring(0, ix < 0 ? 0 : ix)),
-										qname.substring(ix + 1)));
+								Namespace refNs;
+								if (ix < 0) {
+									// Bare-name reference: in a library module, try the module
+									// namespace first (for module-level vars declared without prefix).
+									// Fall back to Namespace.NULL for local let/for bindings and params.
+									refNs = (currentNamespace != null) ? currentNamespace : Namespace.NULL;
+								} else {
+									refNs = namespaces.get(qname.substring(0, ix));
+								}
+								VarRef vr = new VarRef(node, new QName(refNs, qname.substring(ix + 1)));
 								Variable var = scope.lookupVariable(vr.getName());
+								// Fallback: if not found via module namespace, try Namespace.NULL
+								// (covers function params and let bindings which are always unnamespaced)
+								if (var == null && ix < 0 && currentNamespace != null) {
+									VarRef vrNull = new VarRef(node, new QName(Namespace.NULL, qname));
+									Variable varNull = scope.lookupVariable(vrNull.getName());
+									if (varNull != null) { var = varNull; vr = vrNull; }
+								}
 								if (var != null) {
 									vr.setVariable(var);
 								} else {
@@ -934,7 +955,7 @@ public class XParseTree {
 									if (fff != null) {
 										// Prefer the overload whose arity range contains the call arity
 										for (Function x : fff) {
-											if (callArity >= x.minArity && callArity <= x.arguments.size()) {
+											if (callArity >= x.minArity && (x.variadic || callArity <= x.arguments.size())) {
 												fMatch = x;
 												break;
 											}
@@ -962,7 +983,7 @@ public class XParseTree {
 													XQueryError.Severity.ERROR,
 													"too few arguments for " + qname + ": expected "
 															+ minStr + " but got " + callArity));
-										} else if (callArity > fMatch.arguments.size()) {
+										} else if (!fMatch.variadic && callArity > fMatch.arguments.size()) {
 											String maxStr = fMatch.minArity == fMatch.arguments.size()
 													? String.valueOf(fMatch.arguments.size())
 													: "at most " + fMatch.arguments.size();
@@ -1121,11 +1142,12 @@ public class XParseTree {
 							String qname = name.m_value;
 							int ix = qname.indexOf(':');
 							Namespace ns = ix < 0
-							// Bare-name variables always live in no-namespace, both at module
-							// level and in let/for bindings. References are looked up the same
-							// way (namespaces.get("") = Namespace.NULL), so they must agree.
-							? Namespace.NULL
-							: namespaces.get(qname.substring(0, ix));
+									// Bare-name module-level variable: in MarkLogic, "declare variable $x"
+									// in a library module is in the module namespace, so register
+									// accordingly (accessible as $prefix:x from importing modules).
+									// Fall back to Namespace.NULL for main modules (no module ns).
+									? (findCurrentModuleNs(node) != null ? findCurrentModuleNs(node) : Namespace.NULL)
+									: namespaces.get(qname.substring(0, ix));
 							Variable v = new Variable(node, new QName(ns, qname.substring(ix + 1)));
 							// Declare at module scope (root scope)
 							scope.add(v);
@@ -1193,7 +1215,8 @@ public class XParseTree {
 			if (child.getId() == JJTPARAMLIST) {
 				// Params are under a ParamList node.
 				// Children are ParamOrOptionalParam wrappers since grammar change.
-				for (int j = 0; j < child.jjtGetNumChildren(); j++) {
+				int numParams = child.jjtGetNumChildren();
+				for (int j = 0; j < numParams; j++) {
 					SimpleNode wrapper = child.getChild(j);
 					boolean isOptional = isOptionalWrapper(wrapper);
 					SimpleNode param = unwrapToParam(wrapper);
@@ -1201,10 +1224,18 @@ public class XParseTree {
 						SimpleNode qn = select(param, JJTQNAME);
 						if (qn != null) {
 							int ix = qn.m_value.indexOf(':');
-							f.arguments.add(new Variable(param,
-									new QName(qn.m_value.substring(ix + 1))));
-							if (!isOptional)
-								f.minArity++;
+							String localName = qn.m_value.substring(ix + 1);
+							// Convention: a catalog parameter named "$_" is a variadic
+							// sentinel — the function accepts any number of additional
+							// arguments beyond the preceding required ones. The sentinel
+							// itself is not added to arguments and doesn't affect minArity.
+							if ("_".equals(localName)) {
+								f.variadic = true;
+							} else {
+								f.arguments.add(new Variable(param, new QName(localName)));
+								if (!isOptional)
+									f.minArity++;
+							}
 						}
 					}
 				}
@@ -1215,9 +1246,13 @@ public class XParseTree {
 				SimpleNode qn = select(child, JJTQNAME);
 				if (qn != null) {
 					int ix = qn.m_value.indexOf(':');
-					f.arguments.add(new Variable(child,
-							new QName(qn.m_value.substring(ix + 1))));
-					f.minArity++;
+					String localName = qn.m_value.substring(ix + 1);
+					if ("_".equals(localName)) {
+						f.variadic = true;
+					} else {
+						f.arguments.add(new Variable(child, new QName(localName)));
+						f.minArity++;
+					}
 				}
 			}
 		}

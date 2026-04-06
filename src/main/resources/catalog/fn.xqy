@@ -15,7 +15,7 @@ declare function fn:codepoint-equal($arg1 as xs:string?,$arg2 as xs:string?) as 
 declare function fn:codepoints-to-string($arg1 as xs:integer*) as xs:string external;
 declare function fn:collection([$arg1 as xs:string*]) as node()* external;
 declare function fn:compare($arg1 as xs:string?,$arg2 as xs:string?,[$arg3 as xs:string]) as xs:integer? external;
-declare function fn:concat($arg1 as xs:anyAtomicType?) as xs:string external;
+declare function fn:concat($_) as xs:string external;
 declare function fn:contains($arg1 as xs:string?,$arg2 as xs:string?,[$arg3 as xs:string]) as xs:boolean? external;
 declare function fn:count($arg1 as item()*,[$arg2 as xs:double?]) as xs:integer external;
 declare function fn:current-date() as xs:date external;

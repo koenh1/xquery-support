@@ -464,6 +464,32 @@ public class ValidatorTest {
         }
 
         @Test
+        public void testXdmpSet() {
+                // at-URI "lib/util.xqy" but resolver only has "util.xqy" key:
+                // InMemoryURIResolver tries the bare filename as fallback
+                Map<String, String> modules = Map.of(
+                                "main.xqy",
+                                """
+                                                xquery version "1.0-ml";
+                                                import module namespace util = "http://example.com/util"
+                                                  at "lib/util.xqy";
+                                                xdmp:set($util:config, map:new()),xdmp:set($util:config2, map:new())
+                                                """,
+
+                                "util.xqy", // registered under bare name only
+                                """
+                                                xquery version "1.0-ml";
+                                                module namespace util = "http://example.com/util";
+                                                declare variable $util:config as map:map:=map:new();
+                                                declare variable $config2 as map:map:=map:new();
+                                                declare function util:hello($map) as xs:string { "hi" };
+                                                """);
+                List<XQueryError> diags = validate(modules, "main.xqy");
+                assertEquals("xdmp:set can access bare variables" + diags,
+                                0, diags.size());
+        }
+
+        @Test
         public void testAccessMethodsAndFunctions() {
                 // at-URI "lib/util.xqy" but resolver only has "util.xqy" key:
                 // InMemoryURIResolver tries the bare filename as fallback
@@ -493,8 +519,23 @@ public class ValidatorTest {
                                                 """);
                 List<XQueryError> diags = validate(modules, "main.xqy");
                 assertEquals("Accessing methods and functions with and without namespace: " + diags,
-                                1, diags.size());
-                assertTrue(diags.get(0).getMessage().contains("undeclared variable $util:config2"));
+                                0, diags.size());
+        }
+
+        @Test
+        public void testConcatVariadic() {
+                // fn:concat in MarkLogic is fully variadic — accepts any number of args
+                List<XQueryError> ok0 = validate(Map.of("main.xqy", "fn:concat()"), "main.xqy");
+                assertEquals("fn:concat() should be fine: " + ok0, 0, ok0.size());
+
+                List<XQueryError> ok1 = validate(Map.of("main.xqy", "fn:concat('a')"), "main.xqy");
+                assertEquals("fn:concat with 1 arg should be fine: " + ok1, 0, ok1.size());
+
+                List<XQueryError> ok2 = validate(Map.of("main.xqy", "fn:concat('a','b')"), "main.xqy");
+                assertEquals("fn:concat with 2 args should be fine: " + ok2, 0, ok2.size());
+
+                List<XQueryError> ok5 = validate(Map.of("main.xqy", "fn:concat('a','b','c','d','e')"), "main.xqy");
+                assertEquals("fn:concat with 5 args should be fine: " + ok5, 0, ok5.size());
         }
 
         @Test
