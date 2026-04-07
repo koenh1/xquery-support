@@ -13,7 +13,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
     private StringBuilder output = new StringBuilder();
     private int depth = 0;
     private int lineOffset = 0;
-    private final int maxLineLength = 80;
+    private final int maxLineLength = 100;
     private String indentStr = "  ";
     private String[] sourceLines;
 
@@ -288,6 +288,75 @@ public class XQueryFormatter extends XParserDefaultVisitor {
             depth--;
     }
 
+    /**
+     * Emits an optional keyword prefix then iterates the node's children,
+     * handling Lbrace/Rbrace with indent/outdent. When {@code spaceBeforeBrace}
+     * is true a space is appended between non-brace children (used by
+     * constructors like {@code element name { … }}).
+     */
+    private void appendBraceBody(String prefix, SimpleNode node, Object data, boolean spaceBeforeBrace) {
+        if (prefix != null)
+            append(prefix);
+        int n = node.jjtGetNumChildren();
+        for (int i = 0; i < n; i++) {
+            SimpleNode child = node.getChild(i);
+            if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                append("{");
+                indent();
+                nl();
+            } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                outdent();
+                nl();
+                append("}");
+            } else {
+                child.jjtAccept(this, data);
+                if (spaceBeforeBrace && i < n - 1)
+                    append(" ");
+            }
+        }
+    }
+
+    /**
+     * Emits a kind-test of the form {@code keyword(child0, child1, …)}.
+     * If there are no children just emits {@code keyword()}.
+     */
+    private void appendKindTest(String keyword, SimpleNode node, Object data) {
+        append(keyword + "(");
+        for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+            if (i > 0)
+                append(",");
+            node.getChild(i).jjtAccept(this, data);
+        }
+        append(")");
+    }
+
+    /**
+     * Emits a two-child binary expression: {@code child[0] <op> child[1]}.
+     */
+    private void appendBinaryInfix(String op, SimpleNode node, Object data) {
+        node.getChild(0).jjtAccept(this, data);
+        append(op);
+        node.getChild(1).jjtAccept(this, data);
+    }
+
+    /** Constant-string node kinds that need no children and emit a fixed string. */
+    private static final java.util.Map<Integer, String> CONSTANT_NODES = new java.util.HashMap<>();
+    static {
+        CONSTANT_NODES.put(XParserTreeConstants.JJTANYKINDTEST, "node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTBINARYKINDTEST, "binary()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTOBJECTNODETEST, "object-node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTARRAYNODETEST, "array-node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTNULLNODETEST, "null-node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTNUMBERNODETEST, "number-node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTBOOLEANNODETEST, "boolean-node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTTEXTTEST, "text()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTCOMMENTTEST, "comment()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTNAMESPACENODETEST, "namespace-node()");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTANYFUNCTIONTEST, "function(*)");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTABBREVREVERSESTEP, "..");
+        CONSTANT_NODES.put(XParserTreeConstants.JJTNULLNODECONSTRUCTOR, "null-node{}");
+    }
+
     @Override
     public Object visit(SimpleNode node, Object data) {
         // Advance source-line tracker so nl() knows which comments to flush.
@@ -367,7 +436,8 @@ public class XQueryFormatter extends XParserDefaultVisitor {
             case XParserTreeConstants.JJTOBJECTNODECONSTRUCTOR:
                 append("object-node ");
                 boolean firstEntry = true;
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                int count = node.jjtGetNumChildren();
+                for (int i = 0; i < count; i++) {
                     SimpleNode child = node.getChild(i);
                     if (child.getId() == XParserTreeConstants.JJTLBRACE) {
                         append("{");
@@ -423,100 +493,41 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
+            // --- constant-string nodes (no children, fixed output) ---
             case XParserTreeConstants.JJTNULLNODECONSTRUCTOR:
-                append("null-node{}");
-                return data;
-
             case XParserTreeConstants.JJTANYKINDTEST:
-                append("node()");
-                return data;
-
             case XParserTreeConstants.JJTBINARYKINDTEST:
-                append("binary()");
-                return data;
-
             case XParserTreeConstants.JJTOBJECTNODETEST:
-                append("object-node()");
-                return data;
-
             case XParserTreeConstants.JJTARRAYNODETEST:
-                append("array-node()");
-                return data;
-
             case XParserTreeConstants.JJTNULLNODETEST:
-                append("null-node()");
-                return data;
-
             case XParserTreeConstants.JJTNUMBERNODETEST:
-                append("number-node()");
-                return data;
-
             case XParserTreeConstants.JJTBOOLEANNODETEST:
-                append("boolean-node()");
-                return data;
-
             case XParserTreeConstants.JJTTEXTTEST:
-                append("text()");
-                return data;
-
             case XParserTreeConstants.JJTCOMMENTTEST:
-                append("comment()");
-                return data;
-
+            case XParserTreeConstants.JJTABBREVREVERSESTEP:
             case XParserTreeConstants.JJTNAMESPACENODETEST:
-                append("namespace-node()");
+            case XParserTreeConstants.JJTANYFUNCTIONTEST:
+                append(CONSTANT_NODES.get(node.getId()));
                 return data;
 
+            // --- parenthesised kind-tests ---
             case XParserTreeConstants.JJTELEMENTTEST:
-                append("element(");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    if (i > 0)
-                        append(",");
-                    node.getChild(i).jjtAccept(this, data);
-                }
-                append(")");
+                appendKindTest("element", node, data);
                 return data;
-
             case XParserTreeConstants.JJTATTRIBUTETEST:
-                append("attribute(");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    if (i > 0)
-                        append(",");
-                    node.getChild(i).jjtAccept(this, data);
-                }
-                append(")");
+                appendKindTest("attribute", node, data);
                 return data;
-
             case XParserTreeConstants.JJTDOCUMENTTEST:
-                append("document-node(");
-                if (node.jjtGetNumChildren() > 0) {
-                    node.childrenAccept(this, data);
-                }
-                append(")");
+                appendKindTest("document-node", node, data);
                 return data;
-
             case XParserTreeConstants.JJTPITEST:
-                append("processing-instruction(");
-                if (node.jjtGetNumChildren() > 0) {
-                    node.childrenAccept(this, data);
-                }
-                append(")");
+                appendKindTest("processing-instruction", node, data);
                 return data;
-
             case XParserTreeConstants.JJTSCHEMAELEMENTTEST:
-                append("schema-element(");
-                if (node.jjtGetNumChildren() > 0) {
-                    node.childrenAccept(this, data);
-                }
-                append(")");
+                appendKindTest("schema-element", node, data);
                 return data;
-
             case XParserTreeConstants.JJTSCHEMAATTRIBUTETEST:
-                append("schema-attribute(");
-                if (node.jjtGetNumChildren() > 0) {
-                    node.childrenAccept(this, data);
-                }
-                append(")");
+                appendKindTest("schema-attribute", node, data);
                 return data;
 
             case XParserTreeConstants.JJTABBREVFORWARDSTEP:
@@ -524,11 +535,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                     append(node.getValue());
                 }
                 node.childrenAccept(this, data);
-                return data;
-
-            case XParserTreeConstants.JJTABBREVREVERSESTEP:
-                // ".." – parent axis abbreviation; no children
-                append("..");
                 return data;
 
             case XParserTreeConstants.JJTAXISSTEP: {
@@ -575,39 +581,10 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             case XParserTreeConstants.JJTTRYCLAUSE:
-                append("try ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                    }
-                }
+                appendBraceBody("try ", node, data, false);
                 return data;
-
             case XParserTreeConstants.JJTCATCHCLAUSE:
-                append(" catch ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                    }
-                }
+                appendBraceBody(" catch ", node, data, false);
                 return data;
 
             case XParserTreeConstants.JJTCATCHERRORLIST:
@@ -688,143 +665,28 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
+            // --- computed node constructors: keyword + brace-enclosed body ---
             case XParserTreeConstants.JJTCOMPDOCCONSTRUCTOR:
-                append("document ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                    }
-                }
+                appendBraceBody("document ", node, data, false);
                 return data;
-
             case XParserTreeConstants.JJTCOMPTEXTCONSTRUCTOR:
-                append("text ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                    }
-                }
+                appendBraceBody("text ", node, data, false);
                 return data;
-
             case XParserTreeConstants.JJTCOMPCOMMENTCONSTRUCTOR:
-                append("comment ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                    }
-                }
+                appendBraceBody("comment ", node, data, false);
                 return data;
-
-            case XParserTreeConstants.JJTCOMPELEMCONSTRUCTOR:
-                // element (EQName | '{' Expr '}') '{' ContentExpr? '}'
-                append("element ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                        // Space between name part and content brace
-                        if (i < node.jjtGetNumChildren() - 1)
-                            append(" ");
-                    }
-                }
+            // These constructors add a space between the name and the opening brace
+            case XParserTreeConstants.JJTCOMPELEMCONSTRUCTOR: // element name { … }
+                appendBraceBody("element ", node, data, true);
                 return data;
-
-            case XParserTreeConstants.JJTCOMPATTRCONSTRUCTOR:
-                // attribute (EQName | '{' Expr '}') '{' Expr? '}'
-                append("attribute ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                        if (i < node.jjtGetNumChildren() - 1)
-                            append(" ");
-                    }
-                }
+            case XParserTreeConstants.JJTCOMPATTRCONSTRUCTOR: // attribute name { … }
+                appendBraceBody("attribute ", node, data, true);
                 return data;
-
-            case XParserTreeConstants.JJTCOMPNAMESPACECONSTRUCTOR:
-                // namespace (NCName | '{' Expr '}') '{' Expr? '}'
-                append("namespace ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                        if (i < node.jjtGetNumChildren() - 1)
-                            append(" ");
-                    }
-                }
+            case XParserTreeConstants.JJTCOMPNAMESPACECONSTRUCTOR: // namespace name { … }
+                appendBraceBody("namespace ", node, data, true);
                 return data;
-
-            case XParserTreeConstants.JJTCOMPPICONSTRUCTOR:
-                // processing-instruction (NCName | '{' Expr '}') '{' Expr? '}'
-                append("processing-instruction ");
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else {
-                        child.jjtAccept(this, data);
-                        if (i < node.jjtGetNumChildren() - 1)
-                            append(" ");
-                    }
-                }
+            case XParserTreeConstants.JJTCOMPPICONSTRUCTOR: // processing-instruction name { … }
+                appendBraceBody("processing-instruction ", node, data, true);
                 return data;
 
             case XParserTreeConstants.JJTVARNAME:
@@ -1158,9 +1020,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
             case XParserTreeConstants.JJTPARENTHESIZEDEXPR:
                 append("(");
-                if (node.jjtGetNumChildren() > 0) {
-                    node.childrenAccept(this, data);
-                }
+                node.childrenAccept(this, data);
                 append(")");
                 return data;
 
@@ -1311,10 +1171,6 @@ public class XQueryFormatter extends XParserDefaultVisitor {
             case XParserTreeConstants.JJTFUNCTIONBODY:
                 space();
                 node.childrenAccept(this, data);
-                return data;
-
-            case XParserTreeConstants.JJTANYFUNCTIONTEST:
-                append("function(*)");
                 return data;
 
             case XParserTreeConstants.JJTITEMTYPE:
@@ -1577,48 +1433,36 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
+            // --- binary infix expressions ---
             case XParserTreeConstants.JJTINSTANCEOFEXPR:
-                node.getChild(0).jjtAccept(this, data);
-                append(" instance of ");
-                node.getChild(1).jjtAccept(this, data);
+                appendBinaryInfix(" instance of ", node, data);
                 return data;
-
             case XParserTreeConstants.JJTTREATEXPR:
-                node.getChild(0).jjtAccept(this, data);
-                append(" treat as ");
-                node.getChild(1).jjtAccept(this, data);
+                appendBinaryInfix(" treat as ", node, data);
                 return data;
-
             case XParserTreeConstants.JJTCASTABLEEXPR:
-                node.getChild(0).jjtAccept(this, data);
-                append(" castable as ");
-                node.getChild(1).jjtAccept(this, data);
+                appendBinaryInfix(" castable as ", node, data);
                 return data;
-
             case XParserTreeConstants.JJTCASTEXPR:
-                node.getChild(0).jjtAccept(this, data);
-                append(" cast as ");
-                node.getChild(1).jjtAccept(this, data);
+                appendBinaryInfix(" cast as ", node, data);
                 return data;
 
             case XParserTreeConstants.JJTVALIDATEEXPR: {
                 // validate [lax|strict|type TypeName] { Expr }
-                // Children: [ValidationMode? (or TypeName?), Lbrace, Expr, Rbrace]
                 append("validate");
                 int vi = 0;
                 if (vi < node.jjtGetNumChildren()
                         && node.getChild(vi).getId() == XParserTreeConstants.JJTVALIDATIONMODE) {
                     append(" ");
-                    node.getChild(vi).jjtAccept(this, data); // "lax" or "strict"
+                    node.getChild(vi).jjtAccept(this, data);
                     vi++;
                 } else if (vi < node.jjtGetNumChildren()
                         && node.getChild(vi).getId() != XParserTreeConstants.JJTLBRACE) {
-                    // "type TypeName" form
                     append(" type ");
-                    node.getChild(vi).jjtAccept(this, data); // TypeName
+                    node.getChild(vi).jjtAccept(this, data);
                     vi++;
                 }
-                // now vi points at Lbrace or content
+                // Emit the brace-enclosed body starting at vi
                 for (int i = vi; i < node.jjtGetNumChildren(); i++) {
                     SimpleNode child = node.getChild(i);
                     if (child.getId() == XParserTreeConstants.JJTLBRACE) {

@@ -13,7 +13,6 @@ build/
 .DS_Store
 lib/
 test/marklogic-ext/
-gradle/
 src/build.xml
 vscode-extension/node_modules/
 vscode-extension/.npm-cache/
