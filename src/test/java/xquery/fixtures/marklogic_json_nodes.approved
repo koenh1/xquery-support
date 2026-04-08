@@ -8,14 +8,14 @@ declare function dp:transform($doc as node()) as node() {
       "count": count($doc//item),
       "items": array-node {
       for $item in $doc//item
-        return
-          object-node {
-            "id": string($item/@id),
-            "label": string($item/label)
-          }}
+      return
+        object-node {
+          "id": string($item/@id),
+          "label": string($item/label)
+        }}
     }
-    return
-      $result
+  return
+    $result
 };
 
 dp:transform(fn:doc("/input.xml"))

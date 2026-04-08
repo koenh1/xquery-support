@@ -5,6 +5,8 @@ import org.w3c.xq30.XParser;
 import org.w3c.xq30.XParserDefaultVisitor;
 import org.w3c.xq30.XParserTreeConstants;
 
+import static org.w3c.xq30.XParserTreeConstants.*;
+
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -437,26 +439,30 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 append("object-node ");
                 boolean firstEntry = true;
                 int count = node.jjtGetNumChildren();
-                for (int i = 0; i < count; i++) {
-                    SimpleNode child = node.getChild(i);
-                    if (child.getId() == XParserTreeConstants.JJTLBRACE) {
-                        append("{");
-                        indent();
-                        nl();
-                    } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
-                        outdent();
-                        nl();
-                        append("}");
-                    } else if (child.getId() == XParserTreeConstants.JJTOBJECTNODEENTRY) {
-                        if (!firstEntry) {
-                            append(",");
+                if (count > 3) {
+                    for (int i = 0; i < count; i++) {
+                        SimpleNode child = node.getChild(i);
+                        if (child.getId() == XParserTreeConstants.JJTLBRACE) {
+                            append("{");
+                            indent();
                             nl();
+                        } else if (child.getId() == XParserTreeConstants.JJTRBRACE) {
+                            outdent();
+                            nl();
+                            append("}");
+                        } else if (child.getId() == XParserTreeConstants.JJTOBJECTNODEENTRY) {
+                            if (!firstEntry) {
+                                append(",");
+                                nl();
+                            }
+                            child.jjtAccept(this, data);
+                            firstEntry = false;
+                        } else {
+                            child.jjtAccept(this, data);
                         }
-                        child.jjtAccept(this, data);
-                        firstEntry = false;
-                    } else {
-                        child.jjtAccept(this, data);
                     }
+                } else {
+                    node.childrenAccept(this, data);
                 }
                 return data;
 
@@ -706,13 +712,7 @@ public class XQueryFormatter extends XParserDefaultVisitor {
 
             // FLWOR clauses
             case XParserTreeConstants.JJTFLWOREXPR11:
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    if (i == 1)
-                        indent();
-                    node.getChild(i).jjtAccept(this, data);
-                }
-                if (node.jjtGetNumChildren() > 1)
-                    outdent();
+                node.childrenAccept(this, data);
                 return data;
 
             case XParserTreeConstants.JJTFORCLAUSE:
@@ -982,7 +982,17 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
+            case XParserTreeConstants.JJTEXPR:
+            case XParserTreeConstants.JJTPARENTHESIZEDEXPR:
             case XParserTreeConstants.JJTARGUMENTLIST:
+                if (node.jjtGetNumChildren() < 2) {
+                    if (node.getId() != JJTEXPR)
+                        append("(");
+                    node.childrenAccept(this, data);
+                    if (node.getId() != JJTEXPR)
+                        append(")");
+                    return data;
+                }
                 List<String> argStrings = new ArrayList<>();
                 int totalLen = 0;
                 for (int i = 0; i < node.jjtGetNumChildren(); i++) {
@@ -993,10 +1003,13 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                     totalLen += firstLineEnd >= 0 ? firstLineEnd : formattedArg.length();
                 }
 
-                append("(");
+                if (node.getId() != JJTEXPR)
+                    append("(");
+                int firstLine = firstChildLine(node);
+                int lastLine = firstChildLine(node.getChild(node.jjtGetNumChildren() - 1));
                 // Expand if total first-line content + current offset would exceed the limit,
                 // or if any argument is itself multi-line (already expanded)
-                boolean anyMultiLine = argStrings.stream().anyMatch(s -> s.contains("\n"));
+                boolean anyMultiLine = lastLine > firstLine || argStrings.stream().anyMatch(s -> s.contains("\n"));
                 if ((lineOffset + totalLen + 2 * Math.max(argStrings.size() - 1, 0) > maxLineLength
                         || anyMultiLine) && !argStrings.isEmpty()) {
                     indent();
@@ -1015,21 +1028,8 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                         append(argStrings.get(i));
                     }
                 }
-                append(")");
-                return data;
-
-            case XParserTreeConstants.JJTPARENTHESIZEDEXPR:
-                append("(");
-                node.childrenAccept(this, data);
-                append(")");
-                return data;
-
-            case XParserTreeConstants.JJTEXPR:
-                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
-                    if (i > 0)
-                        append(", ");
-                    node.getChild(i).jjtAccept(this, data);
-                }
+                if (node.getId() != JJTEXPR)
+                    append(")");
                 return data;
 
             case XParserTreeConstants.JJTRANGEEXPR:

@@ -10,6 +10,6 @@ declare function local:format-result($n, $result) {
 };
 
 for $n in (1 to 10)
-  let $fib := local:fibonacci($n)
-  return
-    local:format-result($n, $fib)
+let $fib := local:fibonacci($n)
+return
+  local:format-result($n, $fib)
