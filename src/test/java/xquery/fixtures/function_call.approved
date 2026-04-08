@@ -12,5 +12,4 @@ let $j := f(
     ),
     'looooooooooooooooooooooooong text'
   )
-return
-  $i
+return $i

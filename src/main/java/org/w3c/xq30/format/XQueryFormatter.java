@@ -711,9 +711,22 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 return data;
 
             // FLWOR clauses
-            case XParserTreeConstants.JJTFLWOREXPR11:
-                node.childrenAccept(this, data);
+            case XParserTreeConstants.JJTFLWOREXPR11: {
+                // Indent subsequent clauses only when the FLWOR is for-led.
+                // Child 0 is InitialClause; its first child tells us whether it is a for or let.
+                SimpleNode initial = node.jjtGetNumChildren() > 0 ? node.getChild(0) : null;
+                boolean indented = node.jjtGetNumChildren() > 1 && initial != null
+                        && initial.jjtGetNumChildren() > 0
+                        && initial.getChild(0).getId() == XParserTreeConstants.JJTFORCLAUSE;
+                for (int i = 0; i < node.jjtGetNumChildren(); i++) {
+                    if (i == 1 && indented)
+                        indent();
+                    node.getChild(i).jjtAccept(this, data);
+                }
+                if (indented)
+                    outdent();
                 return data;
+            }
 
             case XParserTreeConstants.JJTFORCLAUSE:
                 nl();
@@ -897,14 +910,25 @@ public class XQueryFormatter extends XParserDefaultVisitor {
                 }
                 return data;
 
-            case XParserTreeConstants.JJTRETURNCLAUSE:
+            case XParserTreeConstants.JJTRETURNCLAUSE: {
                 nl();
                 append("return");
-                indent();
-                nl();
-                node.childrenAccept(this, data);
-                outdent();
+                if (node.jjtGetNumChildren() > 0) {
+                    String returnVal = formatSubTree(node.getChild(0));
+                    boolean isMultiLine = returnVal.contains("\n");
+                    // "return " is 7 chars; check if it fits on current line
+                    if (!isMultiLine && lineOffset + 1 + returnVal.length() <= maxLineLength) {
+                        append(" ");
+                        append(reindent(returnVal));
+                    } else {
+                        indent();
+                        nl();
+                        append(reindent(returnVal));
+                        outdent();
+                    }
+                }
                 return data;
+            }
 
             case XParserTreeConstants.JJTQUANTIFIEDEXPR: {
                 // (some|every) $var [as Type] in expr (, $var [as Type] in expr)* satisfies
