@@ -184,6 +184,27 @@ tasks.named('compileJava') {
     dependsOn 'overlayHandWritten'
 }
 
+// ---------------------------------------------------------------------------
+// Fixture sync: keep src/test/java fixtures in sync with src/test/resources.
+// The test classloader resolves fixtures from src/test/resources (the Gradle
+// resource dir), but the IDE shows them from src/test/java.  Running
+// ./gradlew build without this task caused stale fixtures to be used.
+// ---------------------------------------------------------------------------
+tasks.register('syncFixtures', Copy) {
+    description = 'Copy .approved / .xqy fixtures from src/test/java into src/test/resources so Gradle picks them up'
+    from('src/test/java/xquery/fixtures') {
+        include '**/*.approved'
+        include '**/*.xqy'
+    }
+    into 'src/test/resources/xquery/fixtures'
+    // Only overwrite when the source is newer (avoids spurious copies)
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+}
+
+tasks.named('processTestResources') {
+    dependsOn 'syncFixtures'
+}
+
 // Eclipse classpath for VSCode/Antigravity IDE support
 // (JDT language server needs .classpath to resolve test sources)
 apply plugin: 'eclipse'

@@ -14,8 +14,7 @@ declare function dp:transform($doc as node()) as node() {
             "label": string($item/label)
           }}
     }
-    return
-      $result
+  return $result
 };
 
 dp:transform(fn:doc("/input.xml"))

@@ -38,6 +38,5 @@ declare function task:spawn($count-completed as xs:integer, $blocks as object-no
                   <transaction-mode>update-auto-commit</transaction-mode>
                 </options>
       )
-      return
-        ()
+      return ()
 };
